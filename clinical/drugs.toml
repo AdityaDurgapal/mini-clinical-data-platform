@@ -1,0 +1,68 @@
+# Drug names. To teach the pipeline a new brand, add one line to [brands].
+# Compiled by hand from the drug names in the supplied data, plus common diabetes brands and a few
+# common ingredients. No outside drug service is used.
+
+# Generic ingredients, matched as whole words in any letter case.
+ingredients = [
+    "abemaciclib", "acetaminophen", "albuterol", "alendronic acid", "alfentanil", "allopurinol",
+    "alteplase", "amiodarone", "amlodipine", "amoxicillin", "ampicillin", "aspirin", "astemizole",
+    "atomoxetine", "atorvastatin", "atropine", "azithromycin", "budesonide", "bupropion",
+    "calcium carbonate", "canagliflozin", "captopril", "carbamazepine", "carvedilol", "cefaclor",
+    "cefuroxime", "cephalexin", "cetirizine", "chlorpheniramine", "cholecalciferol", "ciprofloxacin",
+    "cisplatin", "citalopram", "clarithromycin", "clavulanate", "clonazepam", "clopidogrel", "codeine",
+    "colchicine", "cyclophosphamide", "cyclosporine", "dapagliflozin", "desflurane", "dextromethorphan",
+    "diazepam", "dienogest", "digoxin", "diphenhydramine", "docetaxel", "donepezil", "dornase alfa",
+    "doxorubicin", "doxycycline", "doxylamine", "drospirenone", "dulaglutide", "duloxetine",
+    "empagliflozin", "enalapril", "enoxaparin", "epinephrine", "epirubicin", "epoetin alfa",
+    "escitalopram", "estradiol", "estradiol valerate", "ethinyl estradiol", "etonogestrel", "etoposide",
+    "exemestane", "famotidine", "fentanyl", "ferrous sulfate", "fexofenadine", "fluoxetine",
+    "fluticasone propionate", "fulvestrant", "furosemide", "gabapentin", "galantamine", "glimepiride",
+    "glipizide", "glyburide", "heparin", "hyaluronidase-oysk", "hydrochlorothiazide", "hydrocodone",
+    "hydrocortisone", "hydroxychloroquine", "ibuprofen", "insulin aspart", "insulin glargine",
+    "insulin human isophane", "insulin lispro", "isoflurane", "ketorolac", "letrozole", "leucovorin",
+    "leuprolide", "levonorgestrel", "levothyroxine", "linagliptin", "liraglutide", "lisinopril",
+    "loratadine", "losartan", "medroxyprogesterone", "memantine", "meperidine", "mestranol", "metformin",
+    "methotrexate", "methylphenidate", "metoprolol", "midazolam", "milnacipran", "montelukast", "morphine",
+    "naproxen", "neratinib", "nicotine", "nitrofurantoin", "nitroglycerin", "norelgestromin",
+    "norethindrone", "norethynodrel", "norgestimate", "omeprazole", "ondansetron", "oxaliplatin",
+    "oxycodone", "paclitaxel", "palbociclib", "pancreatin", "pantoprazole", "penicillin g", "penicillin v",
+    "phenazopyridine", "pioglitazone", "piperacillin", "prasugrel", "prednisone", "pregabalin", "propofol",
+    "propranolol", "regular insulin human", "remdesivir", "remifentanil", "ribociclib", "risperidone",
+    "rocuronium", "rosuvastatin", "sacubitril", "salmeterol", "saxagliptin", "semaglutide", "sertraline",
+    "simvastatin", "sitagliptin", "sodium chloride", "spironolactone", "sufentanil", "sulfamethoxazole",
+    "tacrine", "tamoxifen", "tazobactam", "terfenadine", "ticagrelor", "tiotropium", "tramadol",
+    "trastuzumab", "trimethoprim", "valsartan", "vancomycin", "verapamil", "vitamin b12", "vitamin k",
+    "warfarin", "zoledronic acid",
+]
+
+# Products listed only by brand: what they contain.
+[brands]
+"actoplus met" = ["metformin", "pioglitazone"]
+"camila" = ["norethindrone"]
+"errin" = ["norethindrone"]
+"estrostep fe" = ["ethinyl estradiol", "norethindrone"]
+"glucophage" = ["metformin"]
+"glucovance" = ["glyburide", "metformin"]
+"invokamet" = ["canagliflozin", "metformin"]
+"janumet" = ["metformin", "sitagliptin"]
+"jentadueto" = ["linagliptin", "metformin"]
+"jolivette" = ["norethindrone"]
+"kombiglyze" = ["metformin", "saxagliptin"]
+"kyleena" = ["levonorgestrel"]
+"levora" = ["ethinyl estradiol", "levonorgestrel"]
+"liletta" = ["levonorgestrel"]
+"mirena" = ["levonorgestrel"]
+"natazia" = ["dienogest", "estradiol valerate"]
+"norinyl" = ["mestranol", "norethindrone"]
+"nuvaring" = ["ethinyl estradiol", "etonogestrel"]
+"ortho tri-cyclen" = ["ethinyl estradiol", "norgestimate"]
+"seasonique" = ["ethinyl estradiol", "levonorgestrel"]
+"synjardy" = ["empagliflozin", "metformin"]
+"trinessa" = ["ethinyl estradiol", "norgestimate"]
+"verzenio" = ["abemaciclib"]
+"xigduo" = ["dapagliflozin", "metformin"]
+"yaz" = ["drospirenone", "ethinyl estradiol"]
+
+# Other spellings of an ingredient.
+[spellings]
+"vitamin b 12" = "vitamin b12"

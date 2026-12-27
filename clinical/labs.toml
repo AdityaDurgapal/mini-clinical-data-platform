@@ -1,0 +1,260 @@
+# Lab tests: one unit each. To support a new unit, add one line to [[conversions]].
+
+# Which unit each numeric test is stored in (LOINC codes, or the source's own names such as "QALY").
+[units]
+"%" = [
+    "10230-1", "19926-5", "20570-8", "2502-3", "2708-6", "30385-9", "4544-3", "4548-4", "59576-9",
+    "66519-0", "66524-0", "66529-9", "66534-9", "77606-2", "788-0",
+]
+"/min" = [
+    "8867-4", "9279-1",
+]
+"10*3/uL" = [
+    "6690-2", "777-3",
+]
+"10*6/uL" = [
+    "26453-1", "789-8",
+]
+"Cel" = [
+    "8310-5",
+]
+"K/uL" = [
+    "26464-8", "26515-7",
+]
+"U/L" = [
+    "1742-6", "1920-8", "6768-6",
+]
+"a" = [
+    "DALY", "QALY",
+]
+"cm" = [
+    "33728-7", "8302-2", "9843-4",
+]
+"fL" = [
+    "21000-5", "30428-7", "32207-3", "32623-1", "787-2",
+]
+"g/dL" = [
+    "10834-0", "1751-7", "2885-2", "718-7", "786-4",
+]
+"kU/L" = [
+    "6075-6", "6082-2", "6085-5", "6095-4", "6106-9", "6158-0", "6189-5", "6206-7", "6246-3", "6248-9",
+    "6273-7", "6276-0", "6833-8", "6844-5", "7258-7",
+]
+"kg" = [
+    "29463-7", "74006-8",
+]
+"kg/m2" = [
+    "39156-5",
+]
+"mL/min/{1.73_m2}" = [
+    "33914-3",
+]
+"m[IU]/L" = [
+    "3016-3",
+]
+"mg/dL" = [
+    "17861-6", "18262-6", "19123-9", "1975-2", "20505-4", "2085-9", "2093-3", "2160-0", "2339-0", "2345-7",
+    "2571-8", "3094-0", "38483-4", "42719-5", "49765-1", "5792-7", "5797-6", "5804-0", "6299-2",
+]
+"mg/g" = [
+    "14959-1",
+]
+"mm" = [
+    "33756-8",
+]
+"mm[Hg]" = [
+    "8462-4", "8480-6",
+]
+"mmol/L" = [
+    "2028-9", "20565-8", "2069-3", "2075-0", "2823-3", "2947-0", "2951-2", "33037-3", "6298-4",
+]
+"ng/dl" = [
+    "3024-7",
+]
+"ng/mL" = [
+    "2857-1", "57905-2",
+]
+"pH" = [
+    "5803-2",
+]
+"pg" = [
+    "785-6",
+]
+"pg/mL" = [
+    "33762-6", "89579-7",
+]
+"ug/L" = [
+    "2276-4",
+]
+"ug/dL" = [
+    "2498-4", "2500-7",
+]
+"units" = [
+    "71970-8", "71972-4",
+]
+"{#}" = [
+    "85343-2", "85344-0", "85352-3",
+]
+"{T-score}" = [
+    "38265-5",
+]
+"{count}" = [
+    "46240-8",
+]
+"{nominal}" = [
+    "5811-5", "75443-2", "84215-3",
+]
+"{score}" = [
+    "72106-8", "72514-3", "QOLS",
+]
+
+# value in "to" = slope * value in "from" + intercept. Leave out "test" when it is true for any test.
+[[conversions]]
+from = "mmol/mol"
+to = "%"
+test = "4548-4"
+slope = 0.09148
+intercept = 2.152
+why = "The standard (IFCC to NGSP) HbA1c formula: 48 mmol/mol is 6.5%."
+
+[[conversions]]
+from = "[iU]/L"
+to = "U/L"
+slope = 1.0
+intercept = 0.0
+why = "Two spellings of international units per litre."
+
+[[conversions]]
+from = "IU/L"
+to = "U/L"
+slope = 1.0
+intercept = 0.0
+why = "Two spellings of international units per litre."
+
+[[conversions]]
+from = "mL/min"
+to = "mL/min/{1.73_m2}"
+slope = 1.0
+intercept = 0.0
+why = "The test's own definition is already per 1.73 square metres; only the label was shortened."
+
+[[conversions]]
+from = "K/uL"
+to = "10*3/uL"
+slope = 1.0
+intercept = 0.0
+why = "K means thousand."
+
+[[conversions]]
+from = "10*3/uL"
+to = "K/uL"
+slope = 1.0
+intercept = 0.0
+why = "K means thousand."
+
+[[conversions]]
+from = "g/L"
+to = "g/dL"
+slope = 0.1
+intercept = 0.0
+why = "Ten decilitres in a litre."
+
+[[conversions]]
+from = "lb"
+to = "kg"
+slope = 0.45359237
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "[lb_av]"
+to = "kg"
+slope = 0.45359237
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "g"
+to = "kg"
+slope = 0.001
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "in"
+to = "cm"
+slope = 2.54
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "[in_i]"
+to = "cm"
+slope = 2.54
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "m"
+to = "cm"
+slope = 100.0
+intercept = 0.0
+why = "Exact by definition."
+
+[[conversions]]
+from = "[degF]"
+to = "Cel"
+slope = 0.5555555556
+intercept = -17.7777777778
+why = "Exact by definition."
+
+# Tests whose g/L and g/dL labels are swapped in the source. The two scales are ten times apart and
+# do not overlap in living people, so the value itself shows the real unit: below "litre_from" it can
+# only be g/dL, from there up only g/L.
+[[swapped_labels]]
+test = "10834-0"
+litre_from = 10.0
+why = "Globulin is about 2 to 3.5 g/dL, or 20 to 35 g/L."
+
+[[swapped_labels]]
+test = "2885-2"
+litre_from = 20.0
+why = "Total protein is about 6 to 8 g/dL, or 60 to 80 g/L."
+
+# Values outside low..high are rejected. Limits are wide: they catch errors, not unusual patients.
+[[limits]]
+test = "4548-4"
+low = 2.0
+high = 20.0
+flag_below = 3.0
+why = "HbA1c above 20% is beyond what laboratories report; 48 written as % is really mmol/mol. Values of 2 to 3% are doubtful but common in this data, so they are kept and flagged."
+
+[[limits]]
+test = "8302-2"
+low = 20.0
+high = 280.0
+why = "Height in cm. The tallest person recorded was 272 cm."
+
+[[limits]]
+test = "29463-7"
+low = 0.2
+high = 700.0
+why = "Weight in kg. The heaviest person recorded was about 635 kg."
+
+[[limits]]
+test = "8310-5"
+low = 10.0
+high = 47.0
+why = "Body temperature in Celsius. Recorded survivals range from about 12 to 46.5."
+
+[[limits]]
+test = "8480-6"
+low = 20.0
+high = 400.0
+why = "Systolic blood pressure in mm[Hg]. Readings near 370 have been measured under extreme strain."
+
+[[limits]]
+test = "8462-4"
+low = 5.0
+high = 370.0
+why = "Diastolic blood pressure in mm[Hg], with the same margin."

@@ -1,0 +1,27 @@
+[project]
+name = "mini-clinical-data-platform"
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[tool.setuptools.dynamic]
+version = { attr = "clinical.__version__" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-n auto --dist worksteal"
+
+[tool.mypy]
+strict = true
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RET", "PTH", "S"]
+# S608 warns about SQL built from text. Only fixed names from this code are put into SQL; every value from a user
+# or a file is passed as a parameter, and tests/test_questions.py tries to break that.
+ignore = ["S608"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
