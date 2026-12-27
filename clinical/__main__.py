@@ -42,11 +42,10 @@ def _parser() -> argparse.ArgumentParser:
     build = commands.add_parser("run", help="clean a data folder and answer the research question")
     build.add_argument("--data", type=Path, required=True, help="folder with the four CSV files")
     build.add_argument("--out", type=Path, required=True, help="folder for the results")
-    build.add_argument(
-        "--key", type=Path, default=DEFAULT_KEY, help="secret key file, created on first use (default: %(default)s)"
-    )
+    _add_key(build)
     build.add_argument("--as-of", type=_day, help="dates after this day are in the future, YYYY-MM-DD (default: today)")
     build.add_argument("--no-date-shift", action="store_true", help="keep the real dates, to compare answers")
+    build.add_argument("--new-history", action="store_true", help="forget which questions were answered about this data")
     build.set_defaults(command=_run)
 
     question = commands.add_parser(
@@ -59,6 +58,7 @@ def _parser() -> argparse.ArgumentParser:
     question.add_argument("--without", action="append", default=[], metavar="CONDITION")
     question.add_argument("--by", choices=list(BREAKDOWNS), help="split the count into groups")
     question.add_argument("--research-question", action="store_true", help="ask the question from the brief")
+    _add_key(question)
     question.set_defaults(command=_ask)
 
     codes = commands.add_parser("codes", help="look up the code of a diagnosis, drug or test")
@@ -69,6 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="start the HTTP API on this computer")
     serve.add_argument("--out", type=Path, required=True)
     serve.add_argument("--port", type=int, default=8000)
+    _add_key(serve)
     serve.set_defaults(command=_serve)
 
     demo = commands.add_parser("demo", help="show the answer and the response to bad inputs")
@@ -81,12 +82,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_key(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--key",
+        type=Path,
+        default=DEFAULT_KEY,
+        help="secret key file, created by 'run'; the question history is kept beside it (default: %(default)s)",
+    )
+
+
 def _day(text: str) -> str:
     return date.fromisoformat(text).isoformat()
 
 
 def _run(args: argparse.Namespace) -> int:
-    result = run(args.data, args.out, args.key, args.as_of, shift=not args.no_date_shift)
+    result = run(args.data, args.out, args.key, args.as_of, not args.no_date_shift, args.new_history)
     print(f"{'File':<14}{'Read':>12}{'Loaded':>12}{'Repeats':>10}{'Rejected':>10}")
     for tally in result.tallies:
         print(f"{tally.file:<14}{tally.read:>12,}{tally.loaded:>12,}{tally.repeats:>10,}{tally.rejected:>10,}")
@@ -97,7 +107,7 @@ def _run(args: argparse.Namespace) -> int:
 
 def _ask(args: argparse.Namespace) -> int:
     question = RESEARCH_QUESTION if args.research_question else Question(tuple(args.has), tuple(args.without), args.by)
-    answer = ask(args.out, question)
+    answer = ask(args.out, question, args.key.parent)
     print(answer.text)
     for name, count in answer.groups.items():
         print(f"  {name:<20}{'hidden' if count is None else count}")
@@ -116,7 +126,7 @@ def _serve(args: argparse.Namespace) -> int:
     from clinical.api import create_app
 
     print(f"Try it at http://127.0.0.1:{args.port}/docs")
-    uvicorn.run(create_app(args.out), host="127.0.0.1", port=args.port, access_log=False)
+    uvicorn.run(create_app(args.out, args.key.parent), host="127.0.0.1", port=args.port, access_log=False)
     return 0
 
 

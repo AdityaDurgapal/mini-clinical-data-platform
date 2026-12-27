@@ -18,18 +18,19 @@ python -m pip install -r requirements.txt
 python -m clinical run --data "path/to/csv folder" --out results
 ```
 
-The folder must contain `patients.csv`, `conditions.csv`, `medications.csv` and `observations.csv`. The supplied 1.9 million rows took 24 to 45 seconds and 0.8 GB of memory on a 16 GB laptop. Allow 1 GB of free disk space.
+The folder must contain `patients.csv`, `conditions.csv`, `medications.csv` and `observations.csv`. The supplied 1.9 million rows took 24 to 66 seconds and 0.8 GB of memory on a 16 GB laptop. Allow 1 GB of free disk space. `results` must be new, empty, or from an earlier run: the whole folder is replaced at once.
 
-| In `results` | |
-| --- | --- |
-| `report.md` | The answer, the row accounting, and every rule with the number of rows it affected ([from the supplied data](docs/QUALITY_REPORT.md)) |
-| `rejects.csv` | Every rejected or removed row: file, line, column, reason, made-up patient ID |
-| `flags.csv` | Every row that was kept but changed or doubtful |
-| `clinical.duckdb` | The clean store |
-| `manifest.json` | What is needed to repeat the run: file fingerprints, settings, dates |
-| `query_log.sqlite` | Answered questions, used to refuse ones that are too close. Keep it private |
+| In `results` | | Who may see it |
+| --- | --- | --- |
+| `report.md` | The answer, the row accounting, and every rule with the number of rows it affected ([from the supplied data](docs/QUALITY_REPORT.md)) | Researchers |
+| `rejects.csv` | Every rejected or removed row: file, line, column, reason, made-up patient ID | Data owner only |
+| `flags.csv` | Every row that was kept but changed or doubtful | Data owner only |
+| `clinical.duckdb` | The clean store, with one row per record | Data owner only |
+| `manifest.json` | What is needed to repeat the run: file fingerprints, settings, dates | Researchers |
 
-The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time.
+Researchers get answers from the API or from the person who runs it, never the `results` folder itself. A count-only API protects nobody if the database behind it is handed over.
+
+The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time. The history of answered questions is kept in the same folder, one per dataset, and running again on the same files continues it. The data owner can start a new one with `run --new-history`.
 
 ## See it handle bad data
 
@@ -66,7 +67,7 @@ $body = '{"has": ["diagnosis 44054006"], "without": ["drug metformin"]}'
 Invoke-RestMethod http://127.0.0.1:8000/count -Method Post -ContentType "application/json" -Body $body
 ```
 
-A count under 10 is refused, and so is a question whose patients differ from an earlier answer by fewer than 10. Every refusal looks the same.
+A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
 
 ## How it works
 
@@ -83,7 +84,7 @@ A count under 10 is refused, and so is a question whose patients differ from an 
 | `cleaning.py` | Applies the rules |
 | `identity.py`, `privacy.py` | Finds identities in text; makes IDs and date shifts |
 | `publishing.py`, `release.py` | Writes the clean store; attacks it before it is published |
-| `questions.py`, `api.py` | Counts, refusals, HTTP |
+| `questions.py`, `history.py`, `api.py` | Counts, refusals and what was answered before, HTTP |
 | `pipeline.py`, `report.py` | Runs the steps in order; writes the report |
 | `sample.py`, `demo.py` | Invented patients; the demo |
 
@@ -98,8 +99,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-All test patients are invented. The tests have been run on Windows 11; the workflow in `.github` runs them on Linux and macOS too.
+All test patients are invented. The workflow in `.github` runs them on Windows, Linux and macOS.
 
 ## Data
 
-The data is not in this repository. It comes from the Coherent Data Set by MITRE, which is synthetic and licensed under CC BY 4.0.
+The data is not in this repository. It comes from the Coherent Data Set by MITRE, which is synthetic and licensed under CC BY 4.0. The list of metformin products in `drugs.toml` comes from RxNorm, by the U.S. National Library of Medicine.

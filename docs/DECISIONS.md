@@ -16,8 +16,8 @@ Dates are taken from the text without converting time zones, which could move an
 
 ## 1. DuckDB for the clean data
 
-**Reason.** The question scans a few whole columns once, which is what a column database is for. It is one file with no server. The first version used SQLite with Python loops: 104 seconds and a 663 MB file. This one takes 24 to 45 seconds and makes a 29 MB file.
-**Cost.** Only one program can write at a time, so results cannot be replaced while the API is running. The query log is a small SQLite file for that reason: it must accept questions from several programs.
+**Reason.** The question scans a few whole columns once, which is what a column database is for. It is one file with no server. The first version used SQLite with Python loops: 104 seconds and a 663 MB file. This one takes 24 to 66 seconds, depending on what else the laptop is doing, and makes a 29 MB file.
+**Cost.** Only one program can write at a time, so results cannot be replaced while the API is running. The question history is a small SQLite file for that reason: it must accept questions from several programs.
 **Would change it.** Many people writing at once, or data larger than one disk. Then a server database.
 
 ## 2. Our own check of each line before loading
@@ -41,37 +41,49 @@ A numeric result without a unit is rejected, because assuming the usual unit is 
 
 ## 5. Low HbA1c values are kept
 
-4,547 results are between 2 and 3%, which is hardly possible in a living person. There are too many for typing errors, and they cannot affect a question about values above 5.7. They are kept and flagged. Above 20% is rejected.
+4,547 results are between 2 and 3%, which is hardly possible in a living person. There are too many for typing errors, and they cannot affect a question about values above 5.7. They are kept and flagged.
 
-## 6. Repeats and conflicts
+Above 20% is rejected, because 48 or 60 "%" is far more likely a mmol/mol value with the wrong label. A true result above 20% would be lost, and that patient could be missing from the count. The report shows how many rows this affects: none here, where the highest value is 9.6%. The limit is one line in `labs.toml`.
+
+## 6. Tests and drugs we have never seen
+
+**A numeric test that is not in `labs.toml`** is stored in its most common unit. That does not make other units wrong, so results in them are set aside as `UNIT_NEEDS_REVIEW`, and the report lists the test until a person adds the unit.
+
+**A drug** is recognised by the ingredient in its name, then by a table of brands. For metformin there is a third way: the 134 current RxNorm product codes that contain it, so a brand nobody has listed is still found. **Cost.** Other ingredients have no such list yet, and a withdrawn product may be missing. A drug that none of the three recognise is listed in the report, because it could be a missed patient. There are none here.
+
+## 7. Repeats and conflicts
 
 A repeat is a row equal to an earlier one in *every* column; 1,249 were removed. Rows that differ anywhere may be separate events. 5,838 results share patient, test and time with a different result. We cannot tell which is right, so all stay and are flagged.
 
-## 7. Made-up IDs with a secret key
+## 8. Made-up IDs with a secret key
 
 **Reason.** A plain hash of an SSN can be undone by hashing every possible SSN. With a key (HMAC-SHA256) that does not work. Each kind of ID uses the key differently, so equal passport and licence numbers do not match. Blanks stay blank.
 **If the key leaks,** someone who can also guess real ID numbers could link them to made-up ones. Delete the key and run again: all IDs change.
 **Not replaced but dropped:** birthplace, marital status, coordinates and exact costs. A made-up ID per birthplace would still show which town is the most common.
 
-## 8. Date shifting
+## 9. Date shifting
 
 One shift per patient, from 1 to 365 days either way, for every date. The order and the days between events stay the same. Dates are checked before shifting, otherwise a shift could create a false future date. Ages are worked out before shifting: someone born on 2000-03-01 who starts on 2018-03-01 is 18, but 30 days earlier both dates would make them 17. The birth date is not stored.
 
-## 9. Release gate
+## 10. Release gate
 
 Before anything is published, `release.py` opens the finished files and checks that:
 
 1. only approved tables and columns exist;
 2. every ID has the made-up form;
-3. no text contains a known name, address or ID number, or a date, also when written without spaces;
-4. no text is too long to be searched;
-5. each lab test has one unit.
+3. no text contains a known name, address or ID number, a date, an email address or a phone number;
+4. no text in a patient's own records contains their ordinary-looking name ("Rose") or home town;
+5. no text is too long to be searched;
+6. each lab test has one unit;
+7. the folder holds only the five approved files.
 
-If one fails, nothing is published. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
+If one fails, nothing is published. If all pass, the whole folder is swapped with the old one, so results are never a mix of two runs. Work in progress is kept beside the output folder, never in it, and is cleared by the next run if one is cut off.
+
+**What it cannot find:** a person who is not in `patients.csv`, such as a doctor or a relative, unless their name comes with a phone number, email or ID. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
 
 It also counts patients who are the only one with their sex, race, ethnicity, state and ten-year age group: 19 of 3,539. That is reported, not blocked. Researchers never see records, and a small folder could otherwise never be published.
 
-## 10. Questions as short sentences
+## 11. Questions as short sentences
 
 `drug metformin first age >= 18` is read by one strict pattern, used by both the command line and the API. Anything else is refused as not understood. Values go to the database as parameters, and the database is opened read-only. The research question has no special code: it is three of these conditions.
 **Cost.** It is a small language to learn. It cannot express "either this or that".
@@ -83,16 +95,21 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 **The defence that is built.**
 
 - The API remembers the set of patients behind every answer. A new question is refused if its set differs from an earlier one by 1 to 9 people. The set of all patients counts as already answered.
+- More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. `history.py` solves it for every new question and refuses if a group of 1 to 9 comes out.
+- After 50 different answers about one dataset, the data owner has to look at the history before there are more.
+- Running the pipeline again on the same files continues the history. Only the data owner can start a new one.
+- The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name.
 - In a breakdown, small groups are hidden. If the total would give a hidden group away, the next smallest group is hidden too. The hidden groups together are also remembered, so asking for one of them later is refused.
 - Every refusal has the same words and status, so 0, 9 and "too close" cannot be told apart.
 - Names of rare diagnoses and drugs are not listed by the `codes` command.
 
 **What it does not stop.**
 
-- Three or more answers combined. For example, the total minus every large group, asked one by one.
-- Researchers who share answers from different copies, or answers from before and after a new release, which starts a new log.
+- Outside knowledge. Someone who knows a person's age, state and diagnosis can learn more from allowed answers.
+- Groups made of several parts. The equations always protect the smallest parts, down to one person, but not every union of parts under 10.
+- Researchers who share answers from different copies, or answers from before and after the source files change, which starts a new history. A data owner who releases often should compare across versions.
 - A refusal is itself a small hint.
-- The log holds sets of made-up IDs, so it must be protected like the store.
+- Anyone who can open the database file. It holds one row per record, so it stays with the data owner.
 
 **Alternatives.**
 
@@ -103,8 +120,8 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 | A fixed menu of questions | Safe, but cannot answer a new question |
 | A person approves each question | Good for sensitive work, slow for exploring |
 
-For real use I would add logins, a limit on questions per project, and human review of unusual ones.
+For real use I would add logins, a history per researcher and project, and human review of unusual questions.
 
 ## At 100 times the data
 
-Checking lines in Python would take about 15 minutes, so it would be split over several processes. The clean database would be about 3 GB, which DuckDB handles. The query log would need a more compact form than lists of IDs.
+Checking lines in Python would take about 15 minutes, so it would be split over several processes. The clean database would be about 3 GB, which DuckDB handles. The question history would need a more compact form than lists of IDs.

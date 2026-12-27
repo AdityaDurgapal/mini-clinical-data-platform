@@ -27,6 +27,16 @@ def lab_rules() -> dict[str, list[dict[str, Any]]]:
     return {name: tables[name] for name in ("conversions", "swapped_labels", "limits")}
 
 
+@cache
+def product_ingredients() -> dict[str, set[str]]:
+    """RxNorm product code -> ingredients it is known to contain, whatever the row calls it."""
+    products: dict[str, set[str]] = {}
+    for ingredient, codes in _load("drugs.toml")["products"].items():
+        for code in codes:
+            products.setdefault(code, set()).add(ingredient)
+    return products
+
+
 @dataclass(frozen=True)
 class Drug:
     ingredients: tuple[str, ...]

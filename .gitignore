@@ -6,7 +6,7 @@
 *.sqlite-journal
 out/
 results/
-.building-*/
+.*-building-*/
 clinical-demo-*/
 
 # Secrets

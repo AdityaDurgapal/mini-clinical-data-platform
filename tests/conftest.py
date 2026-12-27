@@ -41,6 +41,14 @@ class Built:
 Builder = Callable[..., Built]
 
 
+@pytest.fixture(autouse=True)
+def private(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Every test starts with an empty question history and never touches the one in the home folder."""
+    folder = tmp_path_factory.mktemp("private")
+    monkeypatch.setattr("clinical.questions.DEFAULT_KEY", folder / "id_key")
+    return folder
+
+
 @pytest.fixture(scope="session")
 def build(tmp_path_factory: pytest.TempPathFactory) -> Builder:
     key = tmp_path_factory.mktemp("key") / "id_key"

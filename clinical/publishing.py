@@ -53,6 +53,7 @@ STORE = {
         "value_text",
         "unit",
     ],
+    "settings": ["as_of", "dataset"],
 }
 
 
@@ -92,14 +93,14 @@ _SELECT = {
 }
 
 
-def write_store(db: duckdb.DuckDBPyConnection, path: Path) -> None:
+def write_store(db: duckdb.DuckDBPyConnection, path: Path, dataset: str) -> None:
     """Sorted by made-up ID, so the order of the rows says nothing about the order of the source files."""
     db.execute(f"ATTACH '{_escaped(path)}' AS store").fetchall()
     for table, select in _SELECT.items():
         db.execute(f"""CREATE TABLE store.{table} AS {select}
             JOIN made_up m ON m.kind = 'patient' AND m.original = t.patient
             JOIN shifts s ON s.id = t.patient ORDER BY ALL""").fetchall()
-    db.execute("CREATE TABLE store.settings AS SELECT as_of FROM settings").fetchall()
+    db.execute("CREATE TABLE store.settings AS SELECT as_of, ? AS dataset FROM settings", [dataset]).fetchall()
     db.execute("DETACH store").fetchall()
 
 

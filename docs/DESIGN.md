@@ -20,13 +20,13 @@ Last, the **release gate**, my own feature: the pipeline searches its finished o
 
 ## Trying to break it
 
-Thirteen bad inputs leave the answer at 66. A harder attack uses two allowed questions. Say 120 patients have diabetes and 119 of them are under 90: together, the answers expose one person. The API remembers which patients each answer covered and refuses a question that differs by 1 to 9 people.
+Thirteen bad inputs leave the answer at 66. A harder attack uses two allowed questions. Say 120 patients have diabetes and 119 of them are under 90: together, the answers expose one person. The API remembers which patients each answer covered and refuses a question that differs by 1 to 9 people. It also solves all answers so far as a set of equations, and refuses if adding and subtracting them would reveal such a group.
 
-**The weakest part:** it compares two answers at a time. Three or more combined, or researchers sharing notes, can get past it. A privacy budget or human review would be the next step.
+**The weakest part:** a small group spread over several parts of the answers can still slip through. Someone who already knows facts about a person can learn more from allowed answers, and a new version of the data starts a new history. Logins and human review would be the next step.
 
 ## Limits, and what was left out
 
-- The data is pseudonymised, not anonymous: the key and the source files together undo it.
+- The data is pseudonymised, not anonymous: the key and the source files together undo it. The database holds one row per record, so only the data owner may open it. Researchers get the API.
 - 5,838 results conflict with another from the same moment. They are flagged, not resolved.
 - Brand names come from a hand-made table. Unknown ones are listed in the report.
 - No random noise, because the brief asks for an exact answer. No logins or web pages, because the API only runs locally.

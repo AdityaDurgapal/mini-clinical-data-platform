@@ -29,7 +29,7 @@ def test_sample_run_ask_and_codes(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert main(["sample", "--out", str(data)]) == 0
     assert main(["run", "--data", str(data), "--out", str(out), "--key", str(key)]) == 0
     assert "Research question: 12 patients" in capsys.readouterr().out
-    assert main(["ask", "--out", str(out), "--research-question"]) == 0
+    assert main(["ask", "--out", str(out), "--key", str(key), "--research-question"]) == 0
     assert capsys.readouterr().out == "12 patients\n"
     assert main(["codes", "--out", str(out), "diabetes"]) == 0
     assert capsys.readouterr().out.startswith("diagnosis 44054006")

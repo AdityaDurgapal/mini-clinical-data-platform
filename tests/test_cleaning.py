@@ -107,6 +107,7 @@ def messy(build: Builder, people: dict[str, str]) -> Built:
     folder.drug(person("ongoing"))
     folder.drug(person("brand"), code="749762", text="Seasonique 91 Day Pack")
     folder.drug(person("no name"), text="")
+    folder.drug(person("unseen brand"), code="861027", text="Zyzzyglucon 500 MG Oral Tablet")
     folder.drug(person("strange drug"), code="1", text="Zyzzyvamab 5 MG Oral Tablet")
     folder.lab(person("new test"), code="new-1", value="5", unit="mg")
     folder.lab(people["new test"], date="2017-01-01", code="new-1", value="6", unit="mg")
@@ -146,7 +147,8 @@ def test_lab_rules(messy: Built, people: dict[str, str], name: str) -> None:
         ("brand", [], ["BRAND_NAME"]),
         ("no name", [], ["NAMED_FROM_CODE"]),
         ("strange drug", [], ["UNMAPPED_DRUG"]),
-        ("new test", ["WRONG_UNIT"], []),
+        ("new test", ["UNIT_NEEDS_REVIEW"], []),
+        ("unseen brand", [], ["NAMED_FROM_CODE"]),
         ("clash", ["CONFLICTING_PATIENT", "CONFLICTING_PATIENT", "PATIENT_REJECTED"], []),
         ("stranger", ["UNKNOWN_PATIENT"] * 3, []),
     ],
@@ -162,6 +164,7 @@ def test_a_bad_optional_field_does_not_lose_the_record(messy: Built, people: dic
     assert messy.rows("conditions", people["bad diagnosis date"], "code, date") == [(DIABETES[0], None)]
     assert messy.rows("medications", people["stops first"], "stop_date, ingredients") == [(None, ["metformin"])]
     assert messy.rows("medications", people["no name"], "ingredients") == [(["metformin"],)]
+    assert messy.rows("medications", people["unseen brand"], "ingredients") == [(["metformin"],)]
     assert messy.rows("medications", people["strange drug"], "ingredients, strength, form") == [([], "5 mg", "oral tablet")]
 
 
@@ -189,6 +192,8 @@ def test_the_report_lists_every_rule_and_everything_unfamiliar(messy: Built) -> 
     assert all(f"| `{rule}` |" in report for rule in RULES)
     assert "- Zyzzyvamab 5 MG Oral Tablet (under 10 rows)" in report
     assert "- new-1 " in report
+    assert "results set aside because their unit differs" in report
+    assert "- new-1 (under 10 rows)" in report
 
 
 def test_every_reject_rule_is_tested_somewhere() -> None:

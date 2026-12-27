@@ -14,7 +14,7 @@ from clinical.pipeline import run
 from clinical.privacy import build_id_tables, load_key, made_up_id, shift_days
 from clinical.questions import STORE_FILE, open_store
 from clinical.reading import InputError
-from clinical.release import ReleaseRefused, check_store, require
+from clinical.release import RELEASE_FILES, ReleaseRefused, check_files, check_store, require
 from clinical.sample import Folder, sample_folder
 
 KEY = b"k" * 64
@@ -22,7 +22,9 @@ KEY = b"k" * 64
 
 def test_no_personal_detail_from_the_source_is_in_any_output(sample: Built) -> None:
     """Independent of the release gate: a plain search of everything in the output folder."""
-    everything = "".join(p.read_text(encoding="utf-8") for p in sample.out.iterdir() if p.suffix in (".md", ".csv", ".json"))
+    assert {path.name for path in sample.out.iterdir()} == set(RELEASE_FILES)
+    texts = [path for path in sample.out.iterdir() if path.name != STORE_FILE]
+    everything = "".join(path.read_text(encoding="utf-8") for path in texts)
     with open_store(sample.out) as db:
         tables = [name for (name,) in db.execute("SELECT table_name FROM information_schema.tables").fetchall()]
         for table in tables:
@@ -107,6 +109,9 @@ def finder() -> IdentityFinder:
     finder = IdentityFinder()
     finder.add_person("p-0001-x", "999-12-3456", "S99912345", "X1234567X", "Rose522", "Hill234", None, "12 Oak Road")
     finder.add_person("p-0002-x", None, None, None, "Rose", "Day", "O'Neil", None)
+    finder.add_person(
+        None, None, None, None, "John", "Smith", None, "7 Elm Street", "Michael", "Sampletown", "Ohio", "Lake County", "12345"
+    )
     return finder
 
 
@@ -125,6 +130,20 @@ def finder() -> IdentityFinder:
         ("Rose Day called", "[removed] called"),
         ("Rose O'Neil called", "[removed] called"),
         ("since 2019-01-02T10:00:00Z", "since [removed]"),
+        ("John Michael Smith called", "[removed] called"),
+        ("Smith, John Michael", "[removed]"),
+        ("John M. Smith called", "[removed] called"),
+        ("JohnMichaelSmith", "[removed]"),
+        ("at 7 Elm Street, Sampletown, Ohio 12345", "at [removed]"),
+        ("at 7 Elm Street, Sampletown, Lake County, 12345", "at [removed]"),
+        ("near Sampletown 12345", "near [removed]"),
+        ("mail jane.doe+x@example.co.uk now", "mail [removed] now"),
+        ("call (617) 555-0100 or 617.555.0100", "call [removed] or [removed]"),
+        ("call +91 98765 43210", "call [removed]"),
+        ("born 03/15/1960", "born [removed]"),
+        ("born 15 March 1960 or Mar 15, 1960", "born [removed] or [removed]"),
+        ("Michael Sampletown Ohio", "Michael Sampletown Ohio"),
+        ("blood pressure 120/80, code 8302-2, 1 of 3", "blood pressure 120/80, code 8302-2, 1 of 3"),
         ("Rose hips every day", "Rose hips every day"),
         ("Never smoker", "Never smoker"),
         ("12 Oak trees", "12 Oak trees"),
@@ -147,7 +166,47 @@ def test_an_ordinary_name_is_removed_from_that_persons_records_only(build: Build
     assert "IDENTIFIER_REMOVED" in built.rules("flags", rose)
 
 
+def test_a_middle_name_and_home_town_are_found_in_notes(build: Builder) -> None:
+    folder = Folder()
+    # The supplied files have no MIDDLE column, so this one is added by hand.
+    john = folder.patient(1, FIRST="John", LAST="Smith", CITY="Reading", COUNTY="Lake County", ZIP="12345")
+    other = folder.patient(2)
+    folder.lab(other, code="note", value="John Michael Smith resides in Reading", unit="", kind="text")
+    folder.lab(john, code="note", value="Michael lives in Reading, Lake County", unit="", kind="text")
+    data = build(folder).data
+    header, first, *rest = (data / "patients.csv").read_text(encoding="utf-8").splitlines()
+    lines = [f"{header},MIDDLE", f"{first},Michael", *(f"{line}," for line in rest)]
+    (data / "patients.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    built = build(data)
+    assert built.rows("observations", other, "value_text") == [("[removed] resides in Reading",)]
+    assert built.rows("observations", john, "value_text") == [("[removed] lives in [removed], [removed]",)]
+
+
 # The release gate
+
+
+def test_the_gate_finds_an_ordinary_name_in_that_persons_records_only(sample: Built, tmp_path: Path) -> None:
+    copy = tmp_path / STORE_FILE
+    shutil.copyfile(sample.out / STORE_FILE, copy)
+    rose, other = (sample.id_of(f"00000000-0000-4000-8000-{number:012d}") for number in (1, 2))
+    with duckdb.connect(str(copy)) as db:
+        db.execute("UPDATE conditions SET description = 'Rose, of New Bedford' WHERE patient_id = ?", [rose]).fetchall()
+    require(check_store(copy, IdentityFinder(), [(other, "rose"), (rose, "new york")]))
+    for detail in ("rose", "new bedford"):
+        with pytest.raises(ReleaseRefused, match="own records: conditions.description"):
+            require(check_store(copy, IdentityFinder(), [(rose, detail)]))
+
+
+def test_the_gate_allows_only_approved_files(tmp_path: Path) -> None:
+    (tmp_path / "report.md").write_text("fine", encoding="utf-8")
+    require(check_files(tmp_path, IdentityFinder()))
+    (tmp_path / "report.md").write_text("ask jane@example.com", encoding="utf-8")
+    with pytest.raises(ReleaseRefused, match="report.md line 1: email"):
+        require(check_files(tmp_path, IdentityFinder()))
+    (tmp_path / "report.md").unlink()
+    (tmp_path / "query_log.sqlite").touch()
+    with pytest.raises(ReleaseRefused, match="Only approved files: query_log.sqlite"):
+        require(check_files(tmp_path, IdentityFinder()))
 
 
 @pytest.mark.parametrize(
@@ -187,4 +246,40 @@ def test_nothing_is_published_when_the_cleaning_misses_a_name(
     monkeypatch.setattr("clinical.cleaning.Cleaner.remove_identity_from_text", lambda *_: None)
     with pytest.raises(ReleaseRefused, match="conditions.description: name"):
         run(data, tmp_path / "out", sample.key, AS_OF)
-    assert list((tmp_path / "out").iterdir()) == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["data"]
+
+
+# Publishing
+
+
+def test_old_files_in_the_output_folder_stop_the_run_and_survive(sample: Built, tmp_path: Path) -> None:
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "old_patient_export.csv").write_text("mine", encoding="utf-8")
+    with pytest.raises(InputError, match="holds other files .old_patient_export.csv"):
+        run(sample.data, tmp_path / "out", sample.key, AS_OF)
+    assert (tmp_path / "out" / "old_patient_export.csv").read_text(encoding="utf-8") == "mine"
+
+
+def test_a_failed_swap_leaves_the_old_results_complete(sample: Built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = tmp_path / "out"
+    shutil.copytree(sample.out, out)
+    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    move = Path.replace
+
+    def fail(source: Path, target: Path) -> Path:
+        if source.name == "release":
+            raise PermissionError
+        return move(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(InputError, match="in use"):
+        run(sample.data, out, sample.key, "2024-01-01")
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+
+
+def test_a_run_that_was_cut_off_leaves_nothing_after_the_next_one(sample: Built, tmp_path: Path) -> None:
+    left_over = tmp_path / ".out-building-x"
+    left_over.mkdir()
+    (left_over / "raw.duckdb").touch()
+    run(sample.data, tmp_path / "out", sample.key, AS_OF)
+    assert [path.name for path in tmp_path.iterdir()] == ["out"]

@@ -9,7 +9,7 @@ import pytest
 from conftest import AS_OF, Builder, Built
 
 from clinical.pipeline import run
-from clinical.questions import RESEARCH_QUESTION, STORE_FILE, Question, _patients_meeting, ask, open_store
+from clinical.questions import RESEARCH_QUESTION, Question, _patients_meeting, ask, open_store
 from clinical.sample import ANSWER, HEADERS, Folder, sample_folder
 
 
@@ -87,10 +87,8 @@ def test_harmless_layout_differences_change_nothing(sample: Built, build: Builde
 
 def test_other_questions_need_no_new_code(sample: Built, tmp_path: Path) -> None:
     def count(*has: str, without: tuple[str, ...] = ()) -> int | None:
-        fresh = tmp_path / str(len(list(tmp_path.iterdir())))  # its own query log, so earlier questions do not matter
-        fresh.mkdir()
-        shutil.copyfile(sample.out / STORE_FILE, fresh / STORE_FILE)
-        return ask(fresh, Question(has, without)).count
+        fresh = tmp_path / str(len(list(tmp_path.iterdir())))  # its own history, so earlier questions do not matter
+        return ask(sample.out, Question(has, without), fresh).count
 
     lab = "lab 4548-4 > 5.7 % after drug metformin"
     assert count("drug metformin") == 18  # 1 to 17 and 19

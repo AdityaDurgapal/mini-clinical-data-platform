@@ -7,6 +7,10 @@ from dataclasses import dataclass
 # The brief: refuse counts under 10. Change it here and every answer, breakdown and report follows.
 MIN_COUNT = 10
 
+# Different answers that may be given about one dataset. The more answers, the more can be combined, so after
+# this many the data owner has to look at the history and decide whether to start a new one.
+MAX_ANSWERS = 50
+
 # Catches typed years such as 0201. The oldest birth in the supplied data is 1911, so this leaves room.
 EARLIEST_DATE = "1850-01-01"
 
@@ -197,7 +201,13 @@ RULES: dict[str, Rule] = {
     "WRONG_UNIT": Rule(
         REJECT,
         "The unit has no known conversion to the test's unit",
-        "For a test not in labs.toml, its most common unit is kept",
+        "Reading it as the test's own unit would be a guess",
+        column="UNITS",
+    ),
+    "UNIT_NEEDS_REVIEW": Rule(
+        REJECT,
+        "The test is not in labs.toml, and most of its results have another unit",
+        "It may well be right: set aside until a person adds the unit to labs.toml",
         column="UNITS",
     ),
     "IMPLAUSIBLE_VALUE": Rule(
@@ -226,7 +236,7 @@ RULES: dict[str, Rule] = {
     "BRAND_NAME": Rule(FLAG, "Listed only by brand; ingredients come from drugs.toml", "A person can check each line"),
     "NAMED_FROM_CODE": Rule(
         FLAG,
-        "Name unreadable, but every other row with this code is one drug",
+        "The name does not show the ingredient, but its RxNorm code or the other rows with that code do",
         "A drug code stands for exactly one product",
     ),
     "UNMAPPED_DRUG": Rule(

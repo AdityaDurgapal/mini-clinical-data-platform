@@ -33,7 +33,7 @@ MADE_UP_ID = f"[{''.join(prefix for prefix, _ in _KINDS.values())}]-[0-9a-f]{{{I
 def load_key(path: Path) -> bytes:
     """Read the secret key, creating it on first use. Losing it means new IDs on the next run."""
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Readable by the owner only, where the system supports it.
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as f:
             f.write(secrets.token_hex(32))
@@ -50,6 +50,11 @@ def _keyed_hash(key: bytes, namespace: str, value: str) -> str:
 def made_up_id(key: bytes, kind: str, original: str) -> str:
     # Keyed, because a plain hash of an SSN can be undone by hashing every possible SSN.
     return f"{_KINDS[kind][0]}-{_keyed_hash(key, kind, original)[:ID_LENGTH]}"
+
+
+def dataset_id(key: bytes, fingerprints: list[str]) -> str:
+    """The same files and key give the same ID, so a new run continues the question history of the last one."""
+    return _keyed_hash(key, "dataset", " ".join(fingerprints))[:ID_LENGTH]
 
 
 def shift_days(key: bytes, original_id: str) -> int:

@@ -13,9 +13,9 @@ from typing import Any
 import duckdb
 
 from clinical.config import CODED_FILES, COLUMNS, EARLIEST_DATE, FILES, MAX_TEXT, NULL_WORDS, RULES
-from clinical.identity import REDACTED, IdentityFinder
+from clinical.identity import REDACTED, IdentityFinder, own_details
 from clinical.reading import SourceFile
-from clinical.reference import lab_rules, lab_units, read_drug_name
+from clinical.reference import lab_rules, lab_units, product_ingredients, read_drug_name
 
 _TIMESTAMP = r"\d{4}-\d{2}-\d{2}([T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?"
 _NUMBER = r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?"
@@ -116,6 +116,7 @@ class Cleaner:
                 word_of(GENDER) AS sex, word_of(RACE) AS race, word_of(ETHNICITY) AS ethnicity, word_of(STATE) AS state,
                 text_of(SSN) AS ssn, text_of(DRIVERS) AS licence, text_of(PASSPORT) AS passport,
                 text_of(FIRST) AS first_name, text_of(LAST) AS last_name, text_of(MAIDEN) AS maiden_name,
+                text_of(MIDDLE) AS middle_name, text_of(CITY) AS city, text_of(COUNTY) AS county, text_of(ZIP) AS zip_code,
                 nullif(concat_ws(' ', text_of(PREFIX), text_of(FIRST), text_of(MIDDLE), text_of(LAST), text_of(SUFFIX)), '')
                     AS full_name,
                 text_of(FIRST) || ' ' || text_of(MAIDEN) AS birth_name,
@@ -127,7 +128,8 @@ class Cleaner:
         self.sql("CREATE TABLE rejected_patients AS SELECT DISTINCT id FROM patients WHERE rule = 'CONFLICTING_PATIENT'")
         # Rejected rows are still people: their details must never appear in an output either.
         self.sql("""CREATE TABLE known_people AS
-            SELECT DISTINCT id, ssn, licence, passport, first_name, last_name, maiden_name, street FROM patients""")
+            SELECT DISTINCT id, ssn, licence, passport, first_name, last_name, maiden_name, street,
+                middle_name, city, state, county, zip_code FROM patients""")
         self._move_rejects("patients")
         self._flag("patients", "BIRTHDATE", "BIRTH_DATE_BLANKED", "bad_birth")
         self._flag("patients", "DEATHDATE", "DEATH_DATE_BLANKED", "bad_death")
@@ -216,12 +218,15 @@ class Cleaner:
                      WHEN is_number AND unit IS NULL THEN 'WRONG_UNIT'
                      WHEN is_number AND (result < low OR result > high) THEN 'IMPLAUSIBLE_VALUE' END AS rule
             FROM converted""")
-        # A test we have no unit for: its most common unit wins, ties go to the first by name.
+        # A test we have no unit for: its most common unit is stored, ties go to the first by name. Results in another
+        # unit may be right, so they are set aside for a person to map, under a rule of their own.
         self.sql("""
-            UPDATE observations SET rule = 'WRONG_UNIT' WHERE rule IS NULL AND standard IS NULL AND value_num IS NOT NULL
+            UPDATE observations SET rule = 'UNIT_NEEDS_REVIEW' WHERE rule IS NULL AND standard IS NULL AND value_num IS NOT NULL
             AND (code, unit) NOT IN (
                 SELECT (code, unit) FROM observations WHERE rule IS NULL AND standard IS NULL AND value_num IS NOT NULL
                 GROUP BY code, unit QUALIFY row_number() OVER (PARTITION BY code ORDER BY count(*) DESC, unit) = 1)""")
+        self.sql("""CREATE TABLE unit_reviews AS SELECT code, count(*) AS n FROM observations
+            WHERE rule = 'UNIT_NEEDS_REVIEW' GROUP BY code""")
         self._move_rejects("observations", "DATE")
 
         self._flag("observations", "UNITS", "UNIT_LABEL_CORRECTED", "value_num IS NOT NULL AND written <> actual")
@@ -288,6 +293,12 @@ class Cleaner:
         ("observations", "unit"),
     )
 
+    def list_own_details(self) -> None:
+        """Details that are ordinary words, listed per patient. The release gate uses the same list."""
+        people = self.sql("SELECT id, first_name, middle_name, last_name, maiden_name, city, county, zip_code FROM patients")
+        details = [(person[0], detail) for person in people for detail in sorted(own_details(person[1:5], person[5:]))]
+        self._create("own_details", "patient VARCHAR, detail VARCHAR", details)
+
     def remove_identity_from_text(self, finder: IdentityFinder) -> None:
         for table, column in self.TEXT_COLUMNS:
             self._flag(table, column, "LONG_TEXT_REMOVED", f"length({column}) > {MAX_TEXT}")
@@ -298,16 +309,15 @@ class Cleaner:
                 if (new := finder.redact(old)) != old
             ]
             self._replace_text(table, column, [(None, old, new) for old, new in changed])
-            # An ordinary-looking name ("Rose") is only cut out of that person's own records.
+            # An ordinary-looking name or town ("Rose", "Reading") is only cut out of that person's own records.
             own = self.sql(f"""
-                SELECT DISTINCT t.patient, t.{column}, p.first_name, p.last_name, p.maiden_name
-                FROM {table} t JOIN patients p ON p.id = t.patient
-                WHERE contains(lower(t.{column}), lower(p.first_name)) OR contains(lower(t.{column}), lower(p.last_name))
-                   OR contains(lower(t.{column}), lower(p.maiden_name))""")
+                SELECT t.patient, t.{column}, list(DISTINCT o.detail)
+                FROM {table} t JOIN own_details o ON o.patient = t.patient
+                WHERE contains(lower(t.{column}), split_part(o.detail, ' ', 1)) GROUP BY ALL""")
             self._replace_text(
                 table,
                 column,
-                [(patient, old, new) for patient, old, *names in own if (new := finder.redact(old, names)) != old],
+                [(patient, old, new) for patient, old, details in own if (new := finder.redact(old, details)) != old],
             )
 
     def _replace_text(self, table: str, column: str, changes: list[tuple[str | None, str, str]]) -> None:
@@ -325,7 +335,11 @@ class Cleaner:
         for code, description in self.sql("SELECT DISTINCT code, description FROM medications"):
             drug = read_drug_name(description or "")
             rule = "BRAND_NAME" if drug.from_brand else None if drug.complete else "UNMAPPED_DRUG"
-            rows.append((code, description, list(drug.ingredients), drug.strength, drug.form, rule))
+            ingredients = set(drug.ingredients)
+            if missing := product_ingredients().get(code, set()) - ingredients:
+                ingredients |= missing
+                rule = "NAMED_FROM_CODE"
+            rows.append((code, description, sorted(ingredients), drug.strength, drug.form, rule))
         self._create(
             "drugs",
             "code VARCHAR, description VARCHAR, ingredients VARCHAR[], strength VARCHAR, form VARCHAR, rule VARCHAR",

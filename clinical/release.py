@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +12,11 @@ from clinical.config import MAX_TEXT
 from clinical.identity import IdentityFinder
 from clinical.privacy import MADE_UP_ID
 from clinical.publishing import STORE
+
+# The only files that may leave.
+RELEASE_FILES = ("clinical.duckdb", "rejects.csv", "flags.csv", "report.md", "manifest.json")
+# Text that came from the source. An ordinary name such as "White" is also a race, so other columns are left out.
+FREE_TEXT = ("description", "reason", "value_text", "unit")
 
 
 class ReleaseRefused(Exception):
@@ -24,13 +29,20 @@ class Check:
     problems: list[str]
 
 
-def check_store(path: Path, finder: IdentityFinder) -> list[Check]:
-    """Open the finished file as an outsider would and look for anything that should not be there."""
+def check_store(path: Path, finder: IdentityFinder, own: Sequence[tuple[str, str]] = ()) -> list[Check]:
+    """Open the finished file as an outsider would and look for anything that should not be there.
+
+    ``own`` lists (made-up ID, detail) for details that are only a leak in that patient's own records.
+    """
     with duckdb.connect(str(path), read_only=True) as db:
         return [
             Check("Only approved tables and columns", _unapproved(db)),
             Check("Every ID is a made-up ID", _odd_ids(db)),
-            Check("No name, ID number, address, date or embedded file inside any text", _identity_in_text(db, finder)),
+            Check(
+                "No name, ID number, address, contact detail, date or embedded file inside any text",
+                _identity_in_text(db, finder),
+            ),
+            Check("No ordinary name or home town in that patient's own records", _own_details_in_text(db, finder, own)),
             Check(
                 "One unit per lab test",
                 [
@@ -43,14 +55,22 @@ def check_store(path: Path, finder: IdentityFinder) -> list[Check]:
         ]
 
 
-def check_files(paths: Iterable[Path], finder: IdentityFinder) -> Check:
+def check_files(folder: Path, finder: IdentityFinder) -> list[Check]:
+    """Every file in the folder is either searched or not allowed to be there."""
+    paths = sorted(folder.iterdir())
+    strangers = [path.name for path in paths if path.name not in RELEASE_FILES or not path.is_file()]
     problems = []
     for path in paths:
+        if path.name in strangers or path.suffix == ".duckdb":  # check_store has searched the database
+            continue
         with path.open(encoding="utf-8") as lines:
             for number, line in enumerate(lines, 1):
                 if found := _kinds(finder, line, dates=False):
                     problems.append(f"{path.name} line {number}: {found}")
-    return Check("No name, ID number or address in the report and logs", problems)
+    return [
+        Check("Only approved files", strangers),
+        Check("No name, ID number, address or contact detail in the report and logs", problems),
+    ]
 
 
 def require(checks: Iterable[Check]) -> None:
@@ -71,7 +91,7 @@ def _columns(db: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
 
 
 def _unapproved(db: duckdb.DuckDBPyConnection) -> list[str]:
-    approved = {(table, column) for table, columns in STORE.items() for column in columns} | {("settings", "as_of")}
+    approved = {(table, column) for table, columns in STORE.items() for column in columns}
     return [f"{table}.{column}" for table, column, _ in _columns(db) if (table, column) not in approved]
 
 
@@ -96,6 +116,25 @@ def _identity_in_text(db: duckdb.DuckDBPyConnection, finder: IdentityFinder) -> 
             if found:
                 problems.append(f"{table}.{column}: {found}")
                 break
+    return problems
+
+
+def _own_details_in_text(db: duckdb.DuckDBPyConnection, finder: IdentityFinder, own: Sequence[tuple[str, str]]) -> list[str]:
+    if not own:
+        return []
+    db.execute(
+        "CREATE TEMP TABLE own_details AS SELECT unnest(?::VARCHAR[]) AS patient_id, unnest(?::VARCHAR[]) AS detail",
+        [[patient for patient, _ in own], [detail for _, detail in own]],
+    ).fetchall()
+    problems = []
+    for table, column, _ in _columns(db):
+        if table in STORE and column in FREE_TEXT:
+            # The database narrows it down by first word; the finder then compares whole words.
+            pairs = db.execute(f"""SELECT DISTINCT t."{column}", o.detail FROM "{table}" t JOIN own_details o USING (patient_id)
+                WHERE contains(lower(t."{column}"), split_part(o.detail, ' ', 1))""").fetchall()
+            if any(finder.find(text, own=[detail], dates=False) for text, detail in pairs):
+                problems.append(f"{table}.{column}")
+    db.execute("DROP TABLE own_details").fetchall()
     return problems
 
 

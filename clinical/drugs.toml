@@ -1,6 +1,7 @@
 # Drug names. To teach the pipeline a new brand, add one line to [brands].
 # Compiled by hand from the drug names in the supplied data, plus common diabetes brands and a few
-# common ingredients. No outside drug service is used.
+# common ingredients. The product codes at the end come from RxNorm, a public drug list by the U.S.
+# National Library of Medicine. They are a copy, so no outside service is used while running.
 
 # Generic ingredients, matched as whole words in any letter case.
 ingredients = [
@@ -62,6 +63,28 @@ ingredients = [
 "verzenio" = ["abemaciclib"]
 "xigduo" = ["dapagliflozin", "metformin"]
 "yaz" = ["drospirenone", "ethinyl estradiol"]
+
+# Every current RxNorm product, generic or branded, that contains this ingredient (RxNorm version 07-Dec-2026).
+# It finds metformin under a brand name that nobody has listed. To add an ingredient, look its number up at
+# https://rxnav.nlm.nih.gov and take the SCD and SBD codes from /REST/rxcui/<number>/allrelated.json
+[products]
+"metformin" = [
+    "860975", "860977", "860981", "860983", "861004", "861006", "861007", "861010", "861012", "861015",
+    "861018", "861021", "861025", "861027", "861731", "861736", "861740", "861743", "861748", "861753",
+    "861760", "861763", "861769", "861771", "861783", "861785", "861787", "861790", "861795", "861806",
+    "861816", "861819", "861821", "861822", "861824", "1043563", "1043567", "1043570", "1043574",
+    "1043578", "1043582", "1243020", "1243026", "1243027", "1243033", "1243034", "1243040", "1243827",
+    "1243833", "1243842", "1243843", "1243846", "1243848", "1368385", "1368391", "1368392", "1368398",
+    "1545150", "1545156", "1545157", "1545159", "1545161", "1545163", "1545164", "1545166", "1593058",
+    "1593068", "1593070", "1593072", "1593775", "1593831", "1593833", "1593835", "1664315", "1664321",
+    "1664323", "1664325", "1664326", "1664328", "1665367", "1665369", "1796089", "1796091", "1796094",
+    "1796096", "1807888", "1807894", "1807915", "1807917", "1810997", "1810999", "1811002", "1811003",
+    "1811006", "1811007", "1811010", "1811011", "1862685", "1862688", "1862691", "1862692", "1862695",
+    "1862697", "1862700", "1862701", "1940496", "1940498", "1992685", "1992691", "1992693", "1992695",
+    "1992698", "1992700", "1992701", "1992703", "2359279", "2359285", "2359288", "2359290", "2359351",
+    "2359353", "2359356", "2359358", "2677162", "2677164", "2696282", "2696284", "2696287", "2703582",
+    "2709470", "2709477", "2709482", "2709488", "2709491",
+]
 
 # Other spellings of an ingredient.
 [spellings]

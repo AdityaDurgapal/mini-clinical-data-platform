@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import random
 import shutil
 import sqlite3
 from contextlib import closing
+from fractions import Fraction
 from pathlib import Path
 
 import duckdb
@@ -14,13 +16,15 @@ from conftest import Builder, Built
 from fastapi.testclient import TestClient
 
 from clinical.api import create_app
-from clinical.questions import QUERY_LOG, REFUSAL, STORE_FILE, Answer, Question, QuestionError, ask, find_codes, open_store
+from clinical.history import combine_to_few
+from clinical.pipeline import run
+from clinical.questions import REFUSAL, STORE_FILE, Answer, Question, QuestionError, ask, find_codes, open_store
 from clinical.sample import Folder
 
 
 @pytest.fixture
 def out(sample: Built, tmp_path: Path) -> Path:
-    """The sample store with an empty query log."""
+    """A copy of the sample store. The question history is empty; see conftest."""
     shutil.copyfile(sample.out / STORE_FILE, tmp_path / STORE_FILE)
     return tmp_path
 
@@ -45,10 +49,10 @@ def out(sample: Built, tmp_path: Path) -> Path:
         ("", "Not understood"),
     ],
 )
-def test_invalid_conditions_are_explained(out: Path, condition: str, message: str) -> None:
+def test_invalid_conditions_are_explained(out: Path, private: Path, condition: str, message: str) -> None:
     with pytest.raises(QuestionError, match=message):
         ask(out, Question(has=(condition,)))
-    assert not (out / QUERY_LOG).exists()
+    assert list(private.iterdir()) == []
 
 
 def test_a_question_without_conditions_or_with_an_unknown_breakdown_is_invalid(out: Path) -> None:
@@ -124,12 +128,109 @@ def test_a_threshold_sweep_is_stopped(build: Builder) -> None:
     assert answers == [30, None, None, 20, 30]
 
 
-def test_the_log_never_holds_a_small_count(out: Path) -> None:
+def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, private: Path) -> None:
     ask(out, Question(has=("drug metformin",)))
     ask(out, Question(has=("diagnosis 15777000",)))
-    with closing(sqlite3.connect(out / QUERY_LOG)) as log:
+    assert [path.name for path in out.iterdir()] == [STORE_FILE]
+    [history] = private.iterdir()
+    with closing(sqlite3.connect(history)) as log:
         assert log.execute("SELECT outcome FROM questions").fetchall() == [("answered",), ("refused",)]
         assert [len(json.loads(ids)) for (ids,) in log.execute("SELECT patients FROM answered")] == [18]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ['lab 72166-2 is "Jane Doe"', "drug jane doe", "state jane doe", "lab 4548-4 after drug jane doe", "diagnosis jane-doe"],
+)
+def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, private: Path, condition: str) -> None:
+    client = TestClient(create_app(out))
+    for body in ({"has": [condition]}, {"has": ["drug metformin"], "without": [condition]}):
+        assert client.post("/count", json=body).status_code == 200
+    files = [path for folder in (out, private) for path in folder.rglob("*") if path.is_file()]
+    assert len(files) == 2
+    assert [path.name for path in files if b"jane" in path.read_bytes().lower()] == []
+
+
+# Several answers together
+
+
+def test_three_answers_cannot_be_combined_to_find_a_small_group(build: Builder) -> None:
+    """The total minus one large group minus another leaves 3 people. No two of these answers are close."""
+    out = groups_of(build, {"white": 30, "black": 20, "native": 3}, others=20)
+    sick = "diagnosis 44054006"
+    assert ask(out, Question(has=(sick,))).count == 53
+    assert ask(out, Question(has=(sick, "race white"))).count == 30
+    assert ask(out, Question(has=(sick, "race black"))).count is None
+    assert ask(out, Question(has=("race black",))).count == 40  # says nothing about the 3
+
+
+@pytest.mark.parametrize(
+    ("answers", "few"),
+    [
+        ([range(100), range(40)], False),
+        ([range(100), range(95)], True),
+        ([range(53), range(30), range(30, 50)], True),  # total - white - black
+        ([range(60), range(30), range(30, 50)], False),  # the same with 10 left over
+        ([range(100), range(20), range(20, 40), range(40, 60), range(60, 97)], True),  # four groups
+        ([range(100), range(30), range(25, 60)], False),  # 5 overlap, but nothing gives that away
+        ([range(100), range(30), range(25, 60), range(60)], True),  # A + B - (A or B) = the 5 in both
+    ],
+)
+def test_combining_answers(answers: list[range], few: bool) -> None:
+    assert combine_to_few([frozenset(map(str, answer)) for answer in answers]) is few
+
+
+def test_many_questions_never_give_one_patient_away() -> None:
+    """Ask at random, then check with a separate method that no patient's own row follows from the answers."""
+    chance = random.Random(7)  # noqa: S311 (not used for secrets)
+    people = range(40)
+    known = [frozenset(map(str, people))]
+    for _ in range(40):
+        new = frozenset(map(str, chance.sample(people, chance.randint(10, 30))))
+        if not combine_to_few([*known, new]):
+            known.append(new)
+    assert len(known) > 5
+    solved: list[list[Fraction]] = []
+    for ids in known:
+        if any(left := _reduce([Fraction(str(person) in ids) for person in people], solved)):
+            solved.append(left)
+    assert all(any(_reduce([Fraction(person == one) for person in people], solved)) for one in people)
+
+
+def _reduce(row: list[Fraction], solved: list[list[Fraction]]) -> list[Fraction]:
+    """Subtract multiples of earlier rows. Nothing is left if the row follows from them."""
+    for other in solved:
+        first = next(i for i, value in enumerate(other) if value)
+        if row[first]:
+            times = row[first] / other[first]
+            row = [a - times * b for a, b in zip(row, other, strict=True)]
+    return row
+
+
+def test_the_number_of_answers_is_limited(build: Builder, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("clinical.questions.MAX_ANSWERS", 1)
+    out = groups_of(build, {"white": 30, "black": 20}, others=20)
+    assert ask(out, Question(has=("race white",))).count == 50
+    assert ask(out, Question(has=("race white",))).count == 50
+    for condition in ("race black", "diagnosis 1"):  # a large and an empty group get the same message
+        with pytest.raises(QuestionError, match="limit of 1 answers"):
+            ask(out, Question(has=(condition,)))
+
+
+def test_running_again_on_the_same_files_continues_the_history(build: Builder, tmp_path: Path) -> None:
+    folder = Folder()
+    for number in range(1, 41):
+        folder.lab(folder.patient(number), value=f"{6 + number / 10}")
+    data, out, key = folder.write(tmp_path / "data"), tmp_path / "out", tmp_path / "private" / "id_key"
+    first, close = (Question(has=(f"lab 4548-4 > {value} %",)) for value in ("7.0", "7.1"))
+    run(data, out, key)
+    assert ask(out, first, key.parent).count == 30
+    run(data, out, key)
+    assert ask(out, close, key.parent).count is None
+    # Only the data owner can start again, and the old history is kept.
+    run(data, out, key, new_history=True)
+    assert ask(out, close, key.parent).count == 29
+    assert len(list(key.parent.glob("history-*.sqlite"))) == 2
 
 
 # Breakdowns

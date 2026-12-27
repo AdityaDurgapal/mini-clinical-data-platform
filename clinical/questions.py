@@ -14,21 +14,18 @@ cannot contain SQL.
 
 from __future__ import annotations
 
-import json
 import re
-import sqlite3
-from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
-from clinical.config import EVENTS, MIN_COUNT, TOP_AGE
+from clinical.config import EVENTS, MAX_ANSWERS, MIN_COUNT, TOP_AGE
+from clinical.history import combine_to_few, open_history
+from clinical.privacy import DEFAULT_KEY
 
 STORE_FILE = "clinical.duckdb"
-QUERY_LOG = "query_log.sqlite"
 
 BREAKDOWNS = {
     "sex": "sex",
@@ -183,46 +180,38 @@ def open_store(folder: Path) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(str(path), read_only=True, config={"enable_external_access": "false"})
 
 
-def ask(folder: Path, question: Question) -> Answer:
-    """Count distinct patients. The answer is recorded, because later questions are compared with it."""
+def ask(folder: Path, question: Question, private: Path | None = None) -> Answer:
+    """Count distinct patients. The answer is recorded in the private folder, the one that holds the key,
+    because later questions are compared with it."""
     if not question.has and not question.without:
         raise QuestionError("Give at least one condition")
     if question.by and question.by not in BREAKDOWNS:
         raise QuestionError(f"A breakdown is one of: {', '.join(BREAKDOWNS)}")
 
     with open_store(folder) as db:
-        parts, values = ["SELECT patient_id FROM patients"], []
-        for joiner, conditions in (("INTERSECT", question.has), ("EXCEPT", question.without)):
-            for condition in conditions:
-                sql, more = _patients_meeting(db, condition)
-                parts.append(f"{joiner} ({sql})")
-                values += more
-        # Built left to right, so each step applies to the result of the steps before it.
-        sql = parts[0]
-        for part in parts[1:]:
-            sql = f"({sql}) {part}"
-        found = _ids(db, sql, values)
+        dataset = db.execute("SELECT dataset FROM settings").fetchall()[0][0]
         everyone = _ids(db, "SELECT patient_id FROM patients", [])
+        having = [_ids(db, *_patients_meeting(db, condition)) for condition in question.has]
+        lacking = [_ids(db, *_patients_meeting(db, condition)) for condition in question.without]
+        found = everyone.intersection(*having).difference(*lacking)
         groups = _split(db, found, question.by) if question.by else {}
 
-    with closing(sqlite3.connect(folder / QUERY_LOG, timeout=30, isolation_level=None)) as log:
-        log.execute("CREATE TABLE IF NOT EXISTS answered (patients TEXT UNIQUE)")
-        log.execute("CREATE TABLE IF NOT EXISTS questions (asked_at TEXT, question TEXT, outcome TEXT)")
-        log.execute("BEGIN IMMEDIATE")  # two questions at once must not miss each other
+    with open_history(private or DEFAULT_KEY.parent, dataset) as history:
+        answered = history.answered()
+        if len(answered) >= MAX_ANSWERS and found not in answered:
+            raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
         # The total number of patients is public, so it counts as already answered.
-        known = [everyone, *(frozenset(json.loads(row[0])) for row in log.execute("SELECT patients FROM answered"))]
-        answer, revealed = _decide(found, groups, known)
-        log.executemany("INSERT OR IGNORE INTO answered VALUES (?)", [(json.dumps(sorted(ids)),) for ids in revealed])
-        log.execute(
-            "INSERT INTO questions VALUES (?, ?, ?)",
-            (
-                datetime.now(UTC).isoformat(timespec="seconds"),
-                json.dumps({"has": question.has, "without": question.without, "by": question.by}),
-                "refused" if answer.count is None else "answered",
-            ),
+        answer, revealed = _decide(found, groups, [everyone, *answered])
+        history.record(
+            {"has": _loggable(question.has, having), "without": _loggable(question.without, lacking), "by": question.by},
+            revealed,
         )
-        log.execute("COMMIT")
     return answer
+
+
+def _loggable(conditions: tuple[str, ...], matches: list[frozenset[str]]) -> list[str]:
+    """A condition that matches someone holds only words from the clean store. Any other could hold a typed name."""
+    return [text if ids else "[matched nobody]" for text, ids in zip(conditions, matches, strict=True)]
 
 
 def _ids(db: duckdb.DuckDBPyConnection, sql: str, values: list[Any]) -> frozenset[str]:
@@ -244,14 +233,20 @@ def _safe(ids: frozenset[str], known: list[frozenset[str]]) -> bool:
     return len(ids) >= MIN_COUNT and all(not 0 < len(ids ^ earlier) < MIN_COUNT for earlier in known)
 
 
+def _gives_away(known: list[frozenset[str]], revealed: list[frozenset[str]]) -> bool:
+    new = [ids for ids in revealed if ids not in known]
+    return bool(new) and combine_to_few([*known, *new])
+
+
 def _decide(
     found: frozenset[str], groups: dict[str, frozenset[str]], known: list[frozenset[str]]
 ) -> tuple[Answer, list[frozenset[str]]]:
     """Return the answer and every patient set that it reveals."""
+    refused = Answer(None, dict.fromkeys(groups))
     if not _safe(found, known):
-        return Answer(None, dict.fromkeys(groups)), []
+        return refused, []
     if not groups:
-        return Answer(len(found)), [found]
+        return (refused, []) if _gives_away(known, [found]) else (Answer(len(found)), [found])
 
     # Groups do not overlap, so they only need comparing with earlier answers and the total.
     shown = {name: ids for name, ids in groups.items() if _safe(ids, [*known, found])}
@@ -264,6 +259,8 @@ def _decide(
     revealed = [found, *shown.values()]
     if len(shown) < len(groups):
         revealed.append(found.difference(*shown.values()))
+    if _gives_away(known, revealed):
+        return refused, []
     return Answer(len(found), {name: len(ids) if name in shown else None for name, ids in groups.items()}), revealed
 
 

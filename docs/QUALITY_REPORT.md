@@ -45,7 +45,8 @@ Rows affected in each file, including rules that found nothing.
 | `MISSING_VALUE` | reject | The lab result is blank | Blank is not zero | 0 | 0 | 0 | 0 |
 | `NOT_A_NUMBER` | reject | A numeric test has a value that is not a finite number | Text such as abc, NaN or infinity cannot be compared with a limit | 0 | 0 | 0 | 0 |
 | `MISSING_UNIT` | reject | A numeric result has no unit | Assuming the usual unit would be a guess | 0 | 0 | 0 | 0 |
-| `WRONG_UNIT` | reject | The unit has no known conversion to the test's unit | For a test not in labs.toml, its most common unit is kept | 0 | 0 | 0 | 0 |
+| `WRONG_UNIT` | reject | The unit has no known conversion to the test's unit | Reading it as the test's own unit would be a guess | 0 | 0 | 0 | 0 |
+| `UNIT_NEEDS_REVIEW` | reject | The test is not in labs.toml, and most of its results have another unit | It may well be right: set aside until a person adds the unit to labs.toml | 0 | 0 | 0 | 0 |
 | `IMPLAUSIBLE_VALUE` | reject | The value is outside the limits in labs.toml | 48% is probably 48 mmol/mol, but probably is not good enough | 0 | 0 | 0 | 0 |
 | `UNIT_CONVERTED` | keep and flag | Value recalculated into the test's unit | The formula is exact and listed in labs.toml | 0 | 0 | 0 | 0 |
 | `UNIT_RENAMED` | keep and flag | Same unit under another name | The value does not change | 0 | 0 | 0 | 14,670 |
@@ -54,7 +55,7 @@ Rows affected in each file, including rules that found nothing.
 | `DOUBTFUL_VALUE` | keep and flag | HbA1c of 2 to 3% | Hardly possible in a living person, but too common here to be a typing error | 0 | 0 | 0 | 4,547 |
 | `CONFLICTING_RESULT` | keep and flag | Same patient, test and time, but different results | We cannot tell which is right, and some tests really have several answers | 0 | 0 | 0 | 5,838 |
 | `BRAND_NAME` | keep and flag | Listed only by brand; ingredients come from drugs.toml | A person can check each line | 0 | 0 | 1,431 | 0 |
-| `NAMED_FROM_CODE` | keep and flag | Name unreadable, but every other row with this code is one drug | A drug code stands for exactly one product | 0 | 0 | 0 | 0 |
+| `NAMED_FROM_CODE` | keep and flag | The name does not show the ingredient, but its RxNorm code or the other rows with that code do | A drug code stands for exactly one product | 0 | 0 | 0 | 0 |
 | `UNMAPPED_DRUG` | keep and flag | No known ingredient found; the generic name stays blank | Listed in the report instead of being passed off as generic | 0 | 0 | 0 | 0 |
 | `LONG_TEXT_REMOVED` | keep and flag | A text of more than 200 characters was cut out | These are pictures and heart traces; a picture can show a name that no text search finds | 0 | 0 | 0 | 2,144 |
 | `IDENTIFIER_REMOVED` | keep and flag | A name, ID, address or date was cut out of a text | Free text is where identity hides | 0 | 0 | 0 | 0 |
@@ -93,6 +94,8 @@ A row can have several flags. Rows marked "keep and flag" are loaded.
 
 Numeric tests that are not in labs.toml, kept in their most common unit: none.
 
+Of these, tests with results set aside because their unit differs: none.
+
 Drugs with no known ingredient: none.
 
 Names counted as metformin:
@@ -107,7 +110,8 @@ Columns we did not expect, dropped unread: none.
 | --- | --- |
 | Only approved tables and columns | passed |
 | Every ID is a made-up ID | passed |
-| No name, ID number, address, date or embedded file inside any text | passed |
+| No name, ID number, address, contact detail, date or embedded file inside any text | passed |
+| No ordinary name or home town in that patient's own records | passed |
 | One unit per lab test | passed |
 
 The same search covers this report and the logs. 19 of 3,539 patients are the only one with their combination of sex, race, ethnicity, state and ten-year age group (ages 90 and over are one group). That is why researchers get counts and never records.

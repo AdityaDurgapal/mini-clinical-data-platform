@@ -34,18 +34,20 @@ class Tally:
 @dataclass
 class Facts:
     as_of: str
+    dataset: str
     sources: dict[str, SourceFile]
     tallies: list[Tally]
     rule_counts: dict[tuple[str, str], int]  # (rule, file) -> rows
     blanks: list[tuple[str, str, int]]
     unit_changes: list[tuple[Any, ...]]
     unlisted_tests: list[tuple[str, str, int]]
+    unit_reviews: list[tuple[str, int]]
     unmapped_drugs: list[tuple[str, int]]
     metformin_names: list[tuple[str, int]]
 
 
 def collect_facts(
-    db: duckdb.DuckDBPyConnection, sources: dict[str, SourceFile], blanks: list[tuple[str, str, int]], as_of: str
+    db: duckdb.DuckDBPyConnection, sources: dict[str, SourceFile], blanks: list[tuple[str, str, int]], as_of: str, dataset: str
 ) -> Facts:
     def rows(query: str) -> list[tuple[Any, ...]]:
         return db.execute(query).fetchall()
@@ -63,6 +65,7 @@ def collect_facts(
     listed = ", ".join(f"'{code}'" for code in lab_units())
     return Facts(
         as_of,
+        dataset,
         sources,
         [_tally(db, name, sources[name].rows) for name in FILES],
         counts,
@@ -70,6 +73,7 @@ def collect_facts(
         unit_changes=rows("SELECT * FROM unit_changes ORDER BY n DESC, code, written"),
         unlisted_tests=rows(f"""SELECT code, coalesce(any_value(description), ''), count(*) FROM observations
             WHERE value_num IS NOT NULL AND code NOT IN ({listed}) GROUP BY code ORDER BY code"""),
+        unit_reviews=rows("SELECT code, n FROM unit_reviews ORDER BY code"),
         unmapped_drugs=drug_names("d.rule = 'UNMAPPED_DRUG'"),
         metformin_names=drug_names("list_contains(d.ingredients, 'metformin')"),
     )
@@ -154,6 +158,7 @@ def write_report(path: Path, facts: Facts, checks: list[Check], unique: tuple[in
         "Numeric tests that are not in labs.toml, kept in their most common unit",
         [(f"{code} {name}", n) for code, name, n in facts.unlisted_tests],
     )
+    lines += _listing("Of these, tests with results set aside because their unit differs", facts.unit_reviews)
     lines += _listing("Drugs with no known ingredient", facts.unmapped_drugs)
     lines += _listing("Names counted as metformin", facts.metformin_names)
     lines += _listing(

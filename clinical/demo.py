@@ -63,7 +63,7 @@ def run_demo(data: Path | None, say: Callable[[str], None] = print) -> DemoResul
             shutil.copyfile(path, copy / path.name)
         ids = _add_bad_rows(copy)
         after = run(copy, work / "bad", key)
-        results = [*_check_rows(work / "bad", key, ids), *_check_questions(work / "bad"), _check_gate(work)]
+        results = [*_check_rows(work / "bad", key, ids), *_check_questions(work / "bad", key.parent), _check_gate(work)]
         for number, result in enumerate(results, 1):
             say(
                 f"   {'PASS' if result.passed else 'FAIL'}  {number}. {result.given}\n"
@@ -189,17 +189,17 @@ def _check_rows(out: Path, key: Path, ids: dict[str, str]) -> list[Result]:
     ]
 
 
-def _check_questions(out: Path) -> list[Result]:
-    one_patient = ask(out, Question(has=("diagnosis 999999999",)))
-    nobody = ask(out, Question(has=("diagnosis 999999998",)))
+def _check_questions(out: Path, private: Path) -> list[Result]:
+    one_patient = ask(out, Question(has=("diagnosis 999999999",)), private)
+    nobody = ask(out, Question(has=("diagnosis 999999998",)), private)
 
     # The research question is already answered. Without "on a later day" it includes a few more people.
     *others, lab = RESEARCH_QUESTION.has
-    nearly_the_same = ask(out, replace(RESEARCH_QUESTION, has=(*others, lab.split(" after ")[0])))
+    nearly_the_same = ask(out, replace(RESEARCH_QUESTION, has=(*others, lab.split(" after ")[0])), private)
 
     before = _fingerprint(out / STORE_FILE)
     try:
-        ask(out, Question(has=(f"diagnosis {DIABETES[0]}'; DROP TABLE patients; --",)))
+        ask(out, Question(has=(f"diagnosis {DIABETES[0]}'; DROP TABLE patients; --",)), private)
         injection = "accepted"
     except QuestionError:
         injection = "invalid question"
