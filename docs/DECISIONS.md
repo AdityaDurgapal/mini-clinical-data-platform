@@ -43,7 +43,7 @@ A numeric result without a unit is rejected, because assuming the usual unit is 
 
 4,547 results are between 2 and 3%, which is hardly possible in a living person. There are too many for typing errors, and they cannot affect a question about values above 5.7. They are kept and flagged.
 
-Above 20% is rejected, because 48 or 60 "%" is far more likely a mmol/mol value with the wrong label. A true result above 20% would be lost, and that patient could be missing from the count. The report shows how many rows this affects: none here, where the highest value is 9.6%. The limit is one line in `labs.toml`.
+Above 20% is rejected, because 48 or 60 "%" is far more likely a mmol/mol value with the wrong label. A true result above 20% would be lost, and that patient could be missing from the count. When it happens, the run prints a warning and the report lists it under "What could be missing from a count". It affects no rows here, where the highest value is 9.6%. The limit is one line in `labs.toml`.
 
 ## 6. Tests and drugs we have never seen
 
@@ -77,9 +77,9 @@ Before anything is published, `release.py` opens the finished files and checks t
 6. each lab test has one unit;
 7. the folder holds only the five approved files.
 
-If one fails, nothing is published. If all pass, the whole folder is swapped with the old one, so results are never a mix of two runs. Work in progress is kept beside the output folder, never in it, and is cleared by the next run if one is cut off.
+If one fails, nothing is published. If all pass, the whole folder is swapped with the old one, so results are never a mix of two runs. Work in progress is kept beside the output folder, never in it. If a run is cut off, the next one puts the old results back if they were being swapped, and clears the rest.
 
-**What it cannot find:** a person who is not in `patients.csv`, such as a doctor or a relative, unless their name comes with a phone number, email or ID. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
+**What it cannot find:** a person who is not in `patients.csv`, such as a relative. Names after a title ("Dr. Jane Doe"), phone numbers, emails and IDs are removed for anyone, but a plain name of an unknown person cannot be told from other words. That is why texts are never shown to researchers. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
 
 It also counts patients who are the only one with their sex, race, ethnicity, state and ten-year age group: 19 of 3,539. That is reported, not blocked. Researchers never see records, and a small folder could otherwise never be published.
 
@@ -95,7 +95,7 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 **The defence that is built.**
 
 - The API remembers the set of patients behind every answer. A new question is refused if its set differs from an earlier one by 1 to 9 people. The set of all patients counts as already answered.
-- More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. `history.py` solves it for every new question and refuses if a group of 1 to 9 comes out.
+- More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. For every new question `history.py` solves it and searches all groups of 1 to 9 that adding and subtracting could give, also ones made of several parts. If one exists, or the search gets too long to be sure, the question is refused. The tests compare this with a separate method that tries every possible group.
 - After 50 different answers about one dataset, the data owner has to look at the history before there are more.
 - Running the pipeline again on the same files continues the history. Only the data owner can start a new one.
 - The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name.
@@ -106,7 +106,7 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 **What it does not stop.**
 
 - Outside knowledge. Someone who knows a person's age, state and diagnosis can learn more from allowed answers.
-- Groups made of several parts. The equations always protect the smallest parts, down to one person, but not every union of parts under 10.
+- Estimates. The check covers exact results of adding and subtracting. Someone can still work out a range, such as "between 8 and 14".
 - Researchers who share answers from different copies, or answers from before and after the source files change, which starts a new history. A data owner who releases often should compare across versions.
 - A refusal is itself a small hint.
 - Anyone who can open the database file. It holds one row per record, so it stays with the data owner.

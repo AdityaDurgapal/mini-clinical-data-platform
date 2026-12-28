@@ -22,6 +22,9 @@ _ANY_PHONE = re.compile(
 _ANY_UUID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
 _ANY_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 
+# "Dr. Jane Doe": people who are not in patients.csv can only be recognised by a title. Capitals matter: "MS" is a disease.
+_ANY_TITLE = re.compile(r"\b(?:Dr|Mr|Mrs|Ms|Prof)\b\.? ?[A-Z][\w'-]+(?: [A-Z]\.)?(?: [A-Z][\w'-]+)?")
+
 Match = tuple[str, int, int]  # what it is, start, end
 
 
@@ -94,7 +97,7 @@ class IdentityFinder:
 
     def find(self, text: str, own: Iterable[str] = (), dates: bool = True) -> list[Match]:
         """``own`` holds details, from own_details(), that only matter in this patient's records."""
-        patterns = [("ID", _ANY_UUID), ("SSN", _ANY_SSN), ("email", _ANY_EMAIL), ("phone", _ANY_PHONE)] + (
+        patterns = [("ID", _ANY_UUID), ("SSN", _ANY_SSN), ("email", _ANY_EMAIL), ("phone", _ANY_PHONE), ("name", _ANY_TITLE)] + (
             [("date", _ANY_DATE)] if dates else []
         )
         found = [(kind, m.start(), m.end()) for kind, pattern in patterns for m in pattern.finditer(text)]

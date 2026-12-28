@@ -192,6 +192,8 @@ def test_the_report_lists_every_rule_and_everything_unfamiliar(messy: Built) -> 
     assert all(f"| `{rule}` |" in report for rule in RULES)
     assert "- Zyzzyvamab 5 MG Oral Tablet (under 10 rows)" in report
     assert "- new-1 " in report
+    assert "- 1 prescriptions are for a drug that was not recognised" in report
+    assert messy.result.doubts != []
     assert "results set aside because their unit differs" in report
     assert "- new-1 (under 10 rows)" in report
 

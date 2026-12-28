@@ -18,6 +18,10 @@ Every row read is loaded, removed as an exact repeat, or rejected. The run stops
 
 `rejects.csv` lists every rejected or removed row and `flags.csv` every row that was kept but changed or doubtful, with line number, column and rule. Neither contains the original value.
 
+## What could be missing from a count
+
+Nothing: no lab value, unit or drug was left out as unclear.
+
 ## Rules
 
 Rows affected in each file, including rules that found nothing.

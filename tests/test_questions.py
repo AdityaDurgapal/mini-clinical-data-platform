@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 from contextlib import closing
 from fractions import Fraction
+from itertools import combinations
 from pathlib import Path
 
 import duckdb
@@ -180,21 +181,48 @@ def test_combining_answers(answers: list[range], few: bool) -> None:
     assert combine_to_few([frozenset(map(str, answer)) for answer in answers]) is few
 
 
-def test_many_questions_never_give_one_patient_away() -> None:
-    """Ask at random, then check with a separate method that no patient's own row follows from the answers."""
-    chance = random.Random(7)  # noqa: S311 (not used for secrets)
-    people = range(40)
-    known = [frozenset(map(str, people))]
-    for _ in range(40):
-        new = frozenset(map(str, chance.sample(people, chance.randint(10, 30))))
-        if not combine_to_few([*known, new]):
-            known.append(new)
-    assert len(known) > 5
+def test_six_answers_cannot_be_combined_to_find_a_small_group(build: Builder) -> None:
+    """Q2 - Q1 - Q4 + Q6 leaves E and F, 6 people. No two answers are close, and no single equation shows it."""
+    sizes = {"A": 8, "B": 11, "C": 2, "D": 6, "E": 3, "F": 3, "G": 8}
+    questions = ("CG", "ACEF", "AFG", "ABC", "CDE", "BCG")
+    folder, number = Folder(), 0
+    for group, size in sizes.items():
+        for _ in range(size):
+            number += 1
+            patient = folder.patient(number)
+            for code, groups in enumerate(questions, 901):
+                if group in groups:
+                    folder.diagnosis(patient, code=str(code), text=f"Invented {code}")
+    out = build(folder).out
+    answers = [ask(out, Question(has=(f"diagnosis {code}",))).count for code in range(901, 907)]
+    assert answers[:3] == [10, 16, 19]
+    assert None in answers[3:]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_the_combination_check_agrees_with_trying_every_group(seed: int) -> None:
+    """Compare with a separate, slow method: take every group of 1 to 9 and see if its count follows from the answers."""
+    chance = random.Random(seed)  # noqa: S311 (not used for secrets)
+    parts = {name: chance.randint(1, 12) for name in range(chance.randint(4, 8))}
+    asked = [set(parts)] + [set(chance.sample(sorted(parts), chance.randint(1, len(parts)))) for _ in range(chance.randint(2, 6))]
+    # Parts that are in exactly the same answers cannot be told apart, so they count as one.
+    merged: dict[tuple[bool, ...], int] = {}
+    for part, size in parts.items():
+        key = tuple(part in answer for answer in asked)
+        merged[key] = merged.get(key, 0) + size
+    columns = list(merged)
     solved: list[list[Fraction]] = []
-    for ids in known:
-        if any(left := _reduce([Fraction(str(person) in ids) for person in people], solved)):
+    for number in range(len(asked)):
+        if any(left := _reduce([Fraction(column[number]) for column in columns], solved)):
             solved.append(left)
-    assert all(any(_reduce([Fraction(person == one) for person in people], solved)) for one in people)
+    expected = any(
+        0 < sum(merged[column] for column in group) < 10
+        and not any(_reduce([Fraction(column in group) for column in columns], solved))
+        for size in range(1, len(columns) + 1)
+        for group in combinations(columns, size)
+    )
+    people = {part: {f"{part}-{person}" for person in range(size)} for part, size in parts.items()}
+    assert combine_to_few([frozenset().union(*(people[part] for part in answer)) for answer in asked]) is expected
 
 
 def _reduce(row: list[Fraction], solved: list[list[Fraction]]) -> list[Fraction]:
@@ -205,6 +233,16 @@ def _reduce(row: list[Fraction], solved: list[list[Fraction]]) -> list[Fraction]
             times = row[first] / other[first]
             row = [a - times * b for a, b in zip(row, other, strict=True)]
     return row
+
+
+def test_a_question_that_cannot_be_checked_in_time_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [frozenset(map(str, answer)) for answer in (range(100), range(55), range(48, 90))]
+    assert combine_to_few(answers) is False
+    pairs = [frozenset(f"{name}{i}" for i in range(6)) for name in "abcd"]
+    ring = [pairs[0] | pairs[1], pairs[1] | pairs[2], pairs[2] | pairs[3]]  # 12 each, and no 6 can be split off
+    assert combine_to_few(ring) is False
+    monkeypatch.setattr("clinical.history.MAX_SEARCH", 0)
+    assert combine_to_few(ring) is True
 
 
 def test_the_number_of_answers_is_limited(build: Builder, monkeypatch: pytest.MonkeyPatch) -> None:

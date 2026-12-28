@@ -25,6 +25,7 @@ from clinical.release import RELEASE_FILES, check_files, check_store, count_uniq
 from clinical.report import Facts, Tally, collect_facts, write_report
 
 MEMORY_LIMIT = "2GB"
+PREVIOUS = "previous"  # where the old results wait during the swap
 
 
 @dataclass
@@ -32,6 +33,7 @@ class RunResult:
     tallies: list[Tally]
     answer: Answer
     seconds: float
+    doubts: list[str]
 
 
 def run(
@@ -45,6 +47,7 @@ def run(
     """Build everything in a temporary folder; swap it with ``out`` only after every check has passed."""
     started = time.perf_counter()
     as_of = as_of or date.today().isoformat()
+    _restore_after_a_crash(out)
     _check_folders(data, out, key_path)
     work = _work_folder(out)
     try:
@@ -60,10 +63,10 @@ def run(
         write_report(new / "report.md", facts, checks, count_unique_people(new / STORE_FILE), answer)
         _write_manifest(new / "manifest.json", facts, shift)
         require(check_files(new, finder))
-        _publish(new, out, work / "previous")
+        _publish(new, out, work / PREVIOUS)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return RunResult(facts.tallies, answer, time.perf_counter() - started)
+    return RunResult(facts.tallies, answer, time.perf_counter() - started, facts.doubts)
 
 
 def _check_folders(data: Path, out: Path, key_path: Path) -> None:
@@ -79,13 +82,29 @@ def _check_folders(data: Path, out: Path, key_path: Path) -> None:
             raise InputError(f"The output folder holds other files ({', '.join(strangers[:3])}). Choose a new or empty folder")
 
 
+def _left_overs(out: Path) -> list[Path]:
+    parent, prefix = out.resolve().parent, _work_prefix(out)
+    return [path for path in parent.iterdir() if path.name.startswith(prefix)] if parent.is_dir() else []
+
+
+def _work_prefix(out: Path) -> str:
+    return f".{out.resolve().name}-building-"
+
+
+def _restore_after_a_crash(out: Path) -> None:
+    """A run that was cut off halfway through the swap left the old results in its work folder. Put them back."""
+    for left_over in _left_overs(out):
+        if (left_over / PREVIOUS).is_dir() and not out.exists():
+            _move(left_over / PREVIOUS, out)
+
+
 def _work_folder(out: Path) -> Path:
     """Beside the output folder, never in it, because it holds real identities until the run ends."""
-    parent, prefix = out.resolve().parent, f".{out.resolve().name}-building-"
+    parent = out.resolve().parent
     parent.mkdir(parents=True, exist_ok=True)
-    for left_over in [path for path in parent.iterdir() if path.name.startswith(prefix)]:
+    for left_over in _left_overs(out):
         shutil.rmtree(left_over, ignore_errors=True)  # from a run that was cut off, for example by a power failure
-    return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))  # readable by the owner only
+    return Path(tempfile.mkdtemp(prefix=_work_prefix(out), dir=parent))  # readable by the owner only
 
 
 def _build(

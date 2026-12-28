@@ -11,6 +11,9 @@ MIN_COUNT = 10
 # this many the data owner has to look at the history and decide whether to start a new one.
 MAX_ANSWERS = 50
 
+# Steps allowed when checking whether answers can be combined. A question that needs more is refused.
+MAX_SEARCH = 20_000
+
 # Catches typed years such as 0201. The oldest birth in the supplied data is 1911, so this leaves room.
 EARLIEST_DATE = "1850-01-01"
 

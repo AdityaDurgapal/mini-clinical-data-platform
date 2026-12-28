@@ -37,6 +37,7 @@ def load_key(path: Path) -> bytes:
         # Readable by the owner only, where the system supports it.
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as f:
             f.write(secrets.token_hex(32))
+    path.chmod(0o600)  # also when the file was copied here with wider permissions
     key = path.read_text(encoding="ascii").strip()
     if len(key) < 32:
         raise ValueError(f"The key file {path.name} is too short to be a key; delete it to create a new one")

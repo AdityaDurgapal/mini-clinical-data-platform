@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from conftest import AS_OF, Builder, Built
 from clinical.identity import IdentityFinder
 from clinical.pipeline import run
 from clinical.privacy import build_id_tables, load_key, made_up_id, shift_days
-from clinical.questions import STORE_FILE, open_store
+from clinical.questions import RESEARCH_QUESTION, STORE_FILE, ask, open_store
 from clinical.reading import InputError
 from clinical.release import RELEASE_FILES, ReleaseRefused, check_files, check_store, require
 from clinical.sample import Folder, sample_folder
@@ -142,6 +143,9 @@ def finder() -> IdentityFinder:
         ("call +91 98765 43210", "call [removed]"),
         ("born 03/15/1960", "born [removed]"),
         ("born 15 March 1960 or Mar 15, 1960", "born [removed] or [removed]"),
+        ("seen by Dr. Jane A. Doe today", "seen by [removed] today"),
+        ("Mrs O'Hara called", "[removed] called"),
+        ("MS Contin for MS Pain, 5 ms", "MS Contin for MS Pain, 5 ms"),
         ("Michael Sampletown Ohio", "Michael Sampletown Ohio"),
         ("blood pressure 120/80, code 8302-2, 1 of 3", "blood pressure 120/80, code 8302-2, 1 of 3"),
         ("Rose hips every day", "Rose hips every day"),
@@ -283,3 +287,24 @@ def test_a_run_that_was_cut_off_leaves_nothing_after_the_next_one(sample: Built,
     (left_over / "raw.duckdb").touch()
     run(sample.data, tmp_path / "out", sample.key, AS_OF)
     assert [path.name for path in tmp_path.iterdir()] == ["out"]
+
+
+def test_a_run_that_was_cut_off_during_the_swap_loses_no_results(sample: Built, tmp_path: Path) -> None:
+    out, waiting = tmp_path / "out", tmp_path / ".out-building-x" / "previous"
+    shutil.copytree(sample.out, waiting)
+    with pytest.raises(InputError, match="does not exist"):
+        run(tmp_path / "nowhere", out, sample.key, AS_OF)
+    assert {path.name for path in out.iterdir()} == set(RELEASE_FILES)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows protects the home folder with its own access lists")
+def test_the_key_and_history_become_private_even_if_they_were_not(sample: Built, tmp_path: Path) -> None:
+    tmp_path.chmod(0o755)
+    key = tmp_path / "id_key"
+    load_key(key)
+    key.chmod(0o644)
+    run(sample.data, tmp_path / "out", key, AS_OF)
+    [history] = tmp_path.glob("history-*")
+    history.chmod(0o644)
+    ask(tmp_path / "out", RESEARCH_QUESTION, tmp_path)
+    assert [path.stat().st_mode & 0o777 for path in (key, history)] == [0o600, 0o600]

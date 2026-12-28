@@ -45,6 +45,20 @@ class Facts:
     unmapped_drugs: list[tuple[str, int]]
     metformin_names: list[tuple[str, int]]
 
+    @property
+    def doubts(self) -> list[str]:
+        """Rows that a person should look at, because patients could be missing from a count without them."""
+        found = [
+            (sum(self.rule_counts.get((rule, file), 0) for file in FILES), what)
+            for rule, what in (
+                ("IMPLAUSIBLE_VALUE", "lab results were rejected as outside the limits in labs.toml"),
+                ("WRONG_UNIT", "lab results were rejected for a unit that cannot be converted"),
+                ("UNIT_NEEDS_REVIEW", "lab results were set aside until their unit is added to labs.toml"),
+                ("UNMAPPED_DRUG", "prescriptions are for a drug that was not recognised"),
+            )
+        ]
+        return [f"{count:,} {what}" for count, what in found if count]
+
 
 def collect_facts(
     db: duckdb.DuckDBPyConnection, sources: dict[str, SourceFile], blanks: list[tuple[str, str, int]], as_of: str, dataset: str
@@ -124,6 +138,10 @@ def write_report(path: Path, facts: Facts, checks: list[Check], unique: tuple[in
         "with line number, column and rule. Neither contains the original value.",
         "",
     ]
+
+    lines += ["## What could be missing from a count", ""]
+    lines += [f"- {doubt}" for doubt in facts.doubts] or ["Nothing: no lab value, unit or drug was left out as unclear."]
+    lines += [""]
 
     lines += ["## Rules", "", "Rows affected in each file, including rules that found nothing.", ""]
     lines += _table(

@@ -15,9 +15,10 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from clinical.config import MIN_COUNT
+from clinical.config import MAX_SEARCH, MIN_COUNT
 
 Patients = frozenset[str]
+Row = dict[int, int]  # part -> how often it is counted
 
 _PRIME = 2**61 - 1
 
@@ -59,25 +60,30 @@ class History:
 @contextmanager
 def open_history(private: Path, dataset: str) -> Iterator[History]:
     private.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(history_file(private, dataset), timeout=30, isolation_level=None)) as log:
+    path = history_file(private, dataset)
+    path.touch(mode=0o600)
+    path.chmod(0o600)  # also when the folder or file was already there with wider permissions
+    with closing(sqlite3.connect(path, timeout=30, isolation_level=None)) as log:
         yield History(log)
 
 
 def combine_to_few(answers: Sequence[Patients]) -> bool:
     """Can adding and subtracting these counts give the size of a group of 1 to MIN_COUNT - 1 patients?
 
-    Patients who are in exactly the same answers form one part. Each count is then a sum of parts, so the
-    answers are a set of equations. Solving them (Gauss-Jordan elimination) shows which parts are given away.
+    Patients who are in exactly the same answers form one part, so each count is a sum of parts and the
+    answers are a set of equations. They are solved (Gauss-Jordan elimination) with the largest parts first.
+    What is left over for the small parts are the only equations that a small group can be made from.
     """
     marks: dict[str, int] = {}
     for number, ids in enumerate(answers):
         for patient in ids:
             marks[patient] = marks.get(patient, 0) | 1 << number
-    sizes = Counter(marks.values())
-    parts = sorted(sizes, key=lambda mark: (-sizes[mark], mark))
+    count = Counter(marks.values())
+    parts = sorted(count, key=lambda mark: (-count[mark], mark))
+    sizes = [count[mark] for mark in parts]
     # Rows hold only their non-zero cells. Whole numbers modulo a large prime avoid rounding errors.
     waiting = [{part: 1 for part, mark in enumerate(parts) if mark >> number & 1} for number in range(len(answers))]
-    solved: dict[int, dict[int, int]] = {}
+    solved: dict[int, Row] = {}
     for row in waiting:
         for pivot in [part for part in row if part in solved]:
             _subtract(row, solved[pivot], row[pivot])
@@ -90,10 +96,50 @@ def combine_to_few(answers: Sequence[Patients]) -> bool:
             if pivot in other:
                 _subtract(other, row, other[pivot])
         solved[pivot] = row
-    return any(set(row.values()) == {1} and sum(sizes[parts[part]] for part in row) < MIN_COUNT for row in solved.values())
+    return _small_group_exists({pivot: row for pivot, row in solved.items() if sizes[pivot] < MIN_COUNT}, sizes)
 
 
-def _subtract(row: dict[int, int], other: dict[int, int], times: int) -> None:
+def _small_group_exists(rows: dict[int, Row], sizes: list[int]) -> bool:
+    """Search every way to make a small group. The answer is exact, or True when the search gets too long.
+
+    Only one row contains its own pivot part, and a group contains a part once or not at all. So a group is
+    a plain sum of the rows whose pivots are in it: no row is subtracted or used twice. The pivots alone must
+    also stay under MIN_COUNT patients, which keeps the search short.
+    """
+    can_change: dict[int, set[int]] = {}  # part -> the rows that contain it
+    for pivot, row in rows.items():
+        for part in row:
+            can_change.setdefault(part, set()).add(pivot)
+    # A wrong cell that few rows can change leaves the least to try, so those are looked at first.
+    order = sorted(can_change, key=lambda part: len(can_change[part]))
+    seen: set[frozenset[int]] = set()
+    waiting = [frozenset({pivot}) for pivot in rows]
+    while waiting:
+        chosen = waiting.pop()
+        if chosen in seen:
+            continue
+        seen.add(chosen)
+        if len(seen) > MAX_SEARCH:
+            return True  # not proven safe, so not safe
+        group = []
+        for part in order:
+            value = sum(rows[pivot].get(part, 0) for pivot in chosen) % _PRIME
+            if value > 1:  # not a group yet: another row has to change this cell
+                helpful = can_change[part]
+                break
+            if value:
+                group.append(part)
+        else:
+            if sum(sizes[part] for part in group) < MIN_COUNT:
+                return True
+            # A group, but too large: another row has to remove one of its parts.
+            helpful = set().union(*(can_change[part] for part in group))
+        room = MIN_COUNT - 1 - sum(sizes[pivot] for pivot in chosen)
+        waiting += [chosen | {pivot} for pivot in helpful - chosen if sizes[pivot] <= room]
+    return False
+
+
+def _subtract(row: Row, other: Row, times: int) -> None:
     for part, value in other.items():
         left = (row.get(part, 0) - times * value) % _PRIME
         if left:
