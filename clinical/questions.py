@@ -7,6 +7,7 @@ A question is a list of conditions a patient must meet ("has") and must not meet
     lab 4548-4 > 5.7 % after drug metformin
     lab 4548-4 < 7 % after drug metformin within 365 days
     sex F
+    drug metformin or drug insulin
 
 The words are parsed strictly and values are passed to the database as parameters, so a condition
 cannot contain SQL.
@@ -21,11 +22,12 @@ from typing import Any
 
 import duckdb
 
-from clinical.config import EVENTS, MAX_ANSWERS, MIN_COUNT, TOP_AGE
+from clinical.config import EVENTS, MAX_ANSWERS, MIN_COUNT, OWNER_ONLY, TOP_AGE
 from clinical.history import History, combine_to_few, open_history
 from clinical.privacy import DEFAULT_KEY
+from clinical.reference import drug_groups
 
-STORE_FILE = "clinical.duckdb"
+STORE_FILE = f"{OWNER_ONLY}/clinical.duckdb"
 
 BREAKDOWNS = {
     "sex": "sex",
@@ -86,6 +88,7 @@ _EVENT = re.compile(
 _PERSON = re.compile(r"(?P<field>sex|race|ethnicity|state)\s+(?P<value>[\w \-]{1,60})", re.IGNORECASE)
 _PERSON_AGE = re.compile(r"age\s*(?P<op>>=|<=|>|<)\s*(?P<age>\d{1,3})", re.IGNORECASE)
 
+_OR = re.compile(rf"\s+or\s+(?=(?:{_KIND}|sex|race|ethnicity|state|age)\b)", re.IGNORECASE)
 _ORDER_WORDS = re.compile(r"\b(?:first|age|after|before|within)\b")
 NOT_UNDERSTOOD = (
     "Not understood. Examples: 'diagnosis 44054006', 'drug metformin first age >= 18', "
@@ -101,7 +104,7 @@ def _matching(kind: str, name: str) -> Sql:
     if _ORDER_WORDS.search(name):  # "drug metformin within 30 days" has no "after", so "within" would be part of the name
         raise QuestionError(NOT_UNDERSTOOD)
     if kind == "drug" and not name.isdigit():
-        return "list_contains(ingredients, ?)", [name]
+        return "list_has_any(ingredients, ?)", [drug_groups().get(name, [name])]
     if " " in name:
         raise QuestionError(f"A {kind} is written as its code, for example: diagnosis 44054006. Use 'codes' to look one up")
     return "lower(code) = ?", [name]
@@ -191,13 +194,21 @@ class _Found:
 
     dataset: str
     everyone: frozenset[str]
-    having: list[frozenset[str]]
-    lacking: list[frozenset[str]]
+    having: list[list[frozenset[str]]]  # for each condition, the patients of each part between "or"
+    lacking: list[list[frozenset[str]]]
     groups: dict[str, frozenset[str]]
 
     @property
     def patients(self) -> frozenset[str]:
-        return self.everyone.intersection(*self.having).difference(*self.lacking)
+        having = [frozenset().union(*parts) for parts in self.having]
+        return self.everyone.intersection(*having).difference(*(ids for parts in self.lacking for ids in parts))
+
+    @property
+    def misleading(self) -> bool:
+        """A typing error in "without" or beside an "or" matches nobody, and the count would look right but be wrong.
+        If a few patients match instead, the count would show how many they are."""
+        optional = [*self.lacking, *(parts for parts in self.having if len(parts) > 1)]
+        return any(len(ids) < MIN_COUNT for parts in optional for ids in parts)
 
 
 def ask(folder: Path, question: Question, private: Path | None = None) -> Answer:
@@ -222,8 +233,8 @@ def _find(folder: Path, question: Question) -> _Found:
         found = _Found(
             db.execute("SELECT dataset FROM settings").fetchall()[0][0],
             _ids(db, "SELECT patient_id FROM patients", []),
-            [_ids(db, *_patients_meeting(db, condition)) for condition in question.has],
-            [_ids(db, *_patients_meeting(db, condition)) for condition in question.without],
+            [_parts(db, condition) for condition in question.has],
+            [_parts(db, condition) for condition in question.without],
             {},
         )
         return replace(found, groups=_split(db, found.patients, question.by)) if question.by else found
@@ -233,8 +244,7 @@ def _answer(history: History, question: Question, found: _Found) -> Answer:
     answered = history.answered()
     if len(answered) >= MAX_ANSWERS and found.patients not in answered:
         raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
-    if any(len(ids) < MIN_COUNT for ids in found.lacking):
-        # Leaving out nobody is most likely a typing error, and leaving out a few would show how many they are.
+    if found.misleading:
         answer = Answer(None, dict.fromkeys(found.groups))
         revealed: list[frozenset[str]] = []
     else:
@@ -251,9 +261,13 @@ def _answer(history: History, question: Question, found: _Found) -> Answer:
     return answer
 
 
-def _loggable(conditions: tuple[str, ...], matches: list[frozenset[str]]) -> list[str]:
+def _parts(db: duckdb.DuckDBPyConnection, condition: str) -> list[frozenset[str]]:
+    return [_ids(db, *_patients_meeting(db, part)) for part in _OR.split(condition)]
+
+
+def _loggable(conditions: tuple[str, ...], matches: list[list[frozenset[str]]]) -> list[str]:
     """A condition that matches someone holds only words from the clean store. Any other could hold a typed name."""
-    return [text if ids else "[matched nobody]" for text, ids in zip(conditions, matches, strict=True)]
+    return [text if all(parts) else "[matched nobody]" for text, parts in zip(conditions, matches, strict=True)]
 
 
 def _ids(db: duckdb.DuckDBPyConnection, sql: str, values: list[Any]) -> frozenset[str]:

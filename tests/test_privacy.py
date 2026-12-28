@@ -10,6 +10,7 @@ import duckdb
 import pytest
 from conftest import AS_OF, Builder, Built
 
+from clinical.config import OWNER_ONLY
 from clinical.identity import IdentityFinder
 from clinical.pipeline import run
 from clinical.privacy import build_id_tables, load_key, made_up_id, shift_days
@@ -21,10 +22,14 @@ from clinical.sample import Folder, sample_folder
 KEY = b"k" * 64
 
 
+def files_in(folder: Path) -> set[str]:
+    return {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+
+
 def test_no_personal_detail_from_the_source_is_in_any_output(sample: Built) -> None:
     """Independent of the release gate: a plain search of everything in the output folder."""
-    assert {path.name for path in sample.out.iterdir()} == set(RELEASE_FILES)
-    texts = [path for path in sample.out.iterdir() if path.name != STORE_FILE]
+    assert files_in(sample.out) == set(RELEASE_FILES)
+    texts = [sample.out / name for name in RELEASE_FILES if name != STORE_FILE]
     everything = "".join(path.read_text(encoding="utf-8") for path in texts)
     with open_store(sample.out) as db:
         tables = [name for (name,) in db.execute("SELECT table_name FROM information_schema.tables").fetchall()]
@@ -161,12 +166,12 @@ def test_an_ordinary_name_is_removed_from_that_persons_records_only(build: Build
     folder = Folder()
     rose, other = folder.patient(1, FIRST="Rose", LAST="Hill"), folder.patient(2)
     for patient in (rose, other):
-        folder.lab(patient, code="note", value="Rose allergy", unit="", kind="text")
+        folder.diagnosis(patient, code="note", text="Rose allergy")
         folder.diagnosis(patient, text="Seen by Testfirst2 Testlast2")
     built = build(folder)
-    assert built.rows("observations", rose, "value_text") == [("[removed] allergy",)]
-    assert built.rows("observations", other, "value_text") == [("Rose allergy",)]
-    assert built.rows("conditions", rose, "description") == [("Seen by [removed]",)]
+    assert ("[removed] allergy",) in built.rows("conditions", rose, "description")
+    assert ("Rose allergy",) in built.rows("conditions", other, "description")
+    assert ("Seen by [removed]",) in built.rows("conditions", rose, "description")
     assert "IDENTIFIER_REMOVED" in built.rules("flags", rose)
 
 
@@ -175,22 +180,43 @@ def test_a_middle_name_and_home_town_are_found_in_notes(build: Builder) -> None:
     # The supplied files have no MIDDLE column, so this one is added by hand.
     john = folder.patient(1, FIRST="John", LAST="Smith", CITY="Reading", COUNTY="Lake County", ZIP="12345")
     other = folder.patient(2)
-    folder.lab(other, code="note", value="John Michael Smith resides in Reading", unit="", kind="text")
-    folder.lab(john, code="note", value="Michael lives in Reading, Lake County", unit="", kind="text")
+    folder.diagnosis(other, code="note", text="John Michael Smith resides in Reading")
+    folder.diagnosis(john, code="note", text="Michael lives in Reading, Lake County")
     data = build(folder).data
     header, first, *rest = (data / "patients.csv").read_text(encoding="utf-8").splitlines()
     lines = [f"{header},MIDDLE", f"{first},Michael", *(f"{line}," for line in rest)]
     (data / "patients.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     built = build(data)
-    assert built.rows("observations", other, "value_text") == [("[removed] resides in Reading",)]
-    assert built.rows("observations", john, "value_text") == [("[removed] lives in [removed], [removed]",)]
+    assert built.rows("conditions", other, "description") == [("[removed] resides in Reading",)]
+    assert built.rows("conditions", john, "description") == [("[removed] lives in [removed], [removed]",)]
+
+
+def test_a_note_about_someone_unknown_is_removed(build: Builder) -> None:
+    """Mary Smith is not in patients.csv and has no title, so nothing marks her as a person. Rare texts go by default."""
+    folder = Folder()
+    for number in range(1, 31):
+        value = "Never smoker" if number <= 10 else "Former smoker" if number <= 19 else f"Saw Mary Smith, visit {number}"
+        folder.lab(folder.patient(number), code="72166-2", value=value, unit="", kind="text")
+    often = folder.patient(31)
+    for day in range(10, 25):  # one patient with the same note 15 times is still one patient
+        folder.lab(often, f"2016-09-{day}", "Saw Mary Smith", "", "note", "Note", "text")
+    built = build(folder)
+    with open_store(built.out) as db:
+        stored = db.execute("SELECT value_text, count(*) FROM observations GROUP BY ALL ORDER BY ALL").fetchall()
+    assert stored == [("Never smoker", 10), ("[removed]", 35)]
+    assert built.rules("flags", "00000000-0000-4000-8000-000000000030") == ["RARE_TEXT_REMOVED"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows protects the home folder with its own access lists")
+def test_other_accounts_cannot_open_the_records(sample: Built) -> None:
+    assert (sample.out / OWNER_ONLY).stat().st_mode & 0o777 == 0o700
 
 
 # The release gate
 
 
 def test_the_gate_finds_an_ordinary_name_in_that_persons_records_only(sample: Built, tmp_path: Path) -> None:
-    copy = tmp_path / STORE_FILE
+    copy = tmp_path / "copy.duckdb"
     shutil.copyfile(sample.out / STORE_FILE, copy)
     rose, other = (sample.id_of(f"00000000-0000-4000-8000-{number:012d}") for number in (1, 2))
     with duckdb.connect(str(copy)) as db:
@@ -230,7 +256,7 @@ def test_the_gate_allows_only_approved_files(tmp_path: Path) -> None:
 def test_the_gate_refuses_a_damaged_store(sample: Built, tmp_path: Path, damage: str, message: str) -> None:
     finder = IdentityFinder()
     finder.add_person("x-0005", "000-00-0005", "S00000005", None, "Testfirst5", "Testlast5", None, None)
-    copy = tmp_path / STORE_FILE
+    copy = tmp_path / "copy.duckdb"
     shutil.copyfile(sample.out / STORE_FILE, copy)
     require(check_store(copy, finder))
     with duckdb.connect(str(copy)) as db:
@@ -267,7 +293,7 @@ def test_old_files_in_the_output_folder_stop_the_run_and_survive(sample: Built, 
 def test_a_failed_swap_leaves_the_old_results_complete(sample: Built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out = tmp_path / "out"
     shutil.copytree(sample.out, out)
-    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    before = {name: (out / name).read_bytes() for name in files_in(out)}
     move = Path.replace
 
     def fail(source: Path, target: Path) -> Path:
@@ -278,7 +304,7 @@ def test_a_failed_swap_leaves_the_old_results_complete(sample: Built, tmp_path: 
     monkeypatch.setattr(Path, "replace", fail)
     with pytest.raises(InputError, match="in use"):
         run(sample.data, out, sample.key, "2024-01-01")
-    assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+    assert {name: (out / name).read_bytes() for name in files_in(out)} == before
 
 
 def test_a_run_that_was_cut_off_leaves_nothing_after_the_next_one(sample: Built, tmp_path: Path) -> None:
@@ -294,7 +320,7 @@ def test_a_run_that_was_cut_off_during_the_swap_loses_no_results(sample: Built, 
     shutil.copytree(sample.out, waiting)
     with pytest.raises(InputError, match="does not exist"):
         run(tmp_path / "nowhere", out, sample.key, AS_OF)
-    assert {path.name for path in out.iterdir()} == set(RELEASE_FILES)
+    assert files_in(out) == set(RELEASE_FILES)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows protects the home folder with its own access lists")

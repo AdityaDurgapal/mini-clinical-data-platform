@@ -8,13 +8,17 @@ from pathlib import Path
 
 import duckdb
 
-from clinical.config import MAX_TEXT
+from clinical.config import MAX_TEXT, OWNER_ONLY
 from clinical.identity import IdentityFinder
 from clinical.privacy import MADE_UP_ID
 from clinical.publishing import STORE
 
 # The only files that may leave.
-RELEASE_FILES = ("clinical.duckdb", "rejects.csv", "flags.csv", "report.md", "manifest.json")
+RELEASE_FILES = (
+    "report.md",
+    "manifest.json",
+    *(f"{OWNER_ONLY}/{name}" for name in ("clinical.duckdb", "rejects.csv", "flags.csv")),
+)
 # Text that came from the source. An ordinary name such as "White" is also a race, so other columns are left out.
 FREE_TEXT = ("description", "reason", "value_text", "unit")
 
@@ -55,13 +59,19 @@ def check_store(path: Path, finder: IdentityFinder, own: Sequence[tuple[str, str
         ]
 
 
+def strangers_in(folder: Path) -> list[str]:
+    """Anything that a run does not write, at any depth."""
+    found = {path.relative_to(folder).as_posix(): path for path in sorted(folder.rglob("*"))}
+    return [name for name, path in found.items() if name not in (RELEASE_FILES if path.is_file() else (OWNER_ONLY,))]
+
+
 def check_files(folder: Path, finder: IdentityFinder) -> list[Check]:
     """Every file in the folder is either searched or not allowed to be there."""
-    paths = sorted(folder.iterdir())
-    strangers = [path.name for path in paths if path.name not in RELEASE_FILES or not path.is_file()]
+    strangers = strangers_in(folder)
     problems = []
-    for path in paths:
-        if path.name in strangers or path.suffix == ".duckdb":  # check_store has searched the database
+    for name in RELEASE_FILES:
+        path = folder / name
+        if not path.exists() or path.suffix == ".duckdb":  # check_store has searched the database
             continue
         with path.open(encoding="utf-8") as lines:
             for number, line in enumerate(lines, 1):

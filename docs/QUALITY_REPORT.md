@@ -16,7 +16,7 @@ Every row read is loaded, removed as an exact repeat, or rejected. The run stops
 | observations | 1,480,409 | 1,479,160 | 1,249 | 0 |
 | all files | 1,891,032 | 1,889,783 | 1,249 | 0 |
 
-`rejects.csv` lists every rejected or removed row and `flags.csv` every row that was kept but changed or doubtful, with line number, column and rule. Neither contains the original value.
+In `owner-only`, `rejects.csv` lists every rejected or removed row and `flags.csv` every row that was kept but changed or doubtful, with line number, column and rule. Neither contains the original value.
 
 ## What could be missing from a count
 
@@ -61,6 +61,7 @@ Rows affected in each file, including rules that found nothing.
 | `NAMED_FROM_CODE` | keep and flag | The name does not show the ingredient, but its RxNorm code or the other rows with that code do | A drug code stands for exactly one product | 0 | 0 | 0 | 0 |
 | `UNMAPPED_DRUG` | keep and flag | No known ingredient found; the generic name stays blank | Listed in the report instead of being passed off as generic | 0 | 0 | 0 | 0 |
 | `LONG_TEXT_REMOVED` | keep and flag | A text of more than 200 characters was cut out | These are pictures and heart traces; a picture can show a name that no text search finds | 0 | 0 | 0 | 2,144 |
+| `RARE_TEXT_REMOVED` | keep and flag | A text result that fewer than 10 patients have was cut out | It could be a note naming someone we have no list for, and so few patients could not be counted anyway | 0 | 0 | 0 | 79 |
 | `IDENTIFIER_REMOVED` | keep and flag | A name, ID, address or date was cut out of a text | Free text is where identity hides | 0 | 0 | 0 | 0 |
 
 A row can have several flags. Rows marked "keep and flag" are loaded.

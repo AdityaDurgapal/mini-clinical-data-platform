@@ -23,12 +23,12 @@ The folder must contain `patients.csv`, `conditions.csv`, `medications.csv` and 
 | In `results` | | Who may see it |
 | --- | --- | --- |
 | `report.md` | The answer, the row accounting, and every rule with the number of rows it affected ([from the supplied data](docs/QUALITY_REPORT.md)) | Researchers |
-| `rejects.csv` | Every rejected or removed row: file, line, column, reason, made-up patient ID | Data owner only |
-| `flags.csv` | Every row that was kept but changed or doubtful | Data owner only |
-| `clinical.duckdb` | The clean store, with one row per record | Data owner only |
+| `owner-only/rejects.csv` | Every rejected or removed row: file, line, column, reason, made-up patient ID | Data owner only |
+| `owner-only/flags.csv` | Every row that was kept but changed or doubtful | Data owner only |
+| `owner-only/clinical.duckdb` | The clean store, with one row per record | Data owner only |
 | `manifest.json` | What is needed to repeat the run: file fingerprints, settings, dates | Researchers |
 
-Researchers get answers from the API or from the person who runs it, never the `results` folder itself. A count-only API protects nobody if the database behind it is handed over.
+Never share `owner-only`: a count-only API protects nobody if the database behind it is handed over. On macOS and Linux the folder opens only for the account that made it. On Windows it is as private as the folder you put `results` in, so choose one inside your user folder.
 
 The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time. The history of answered questions is kept in the same folder, one per dataset, and running again on the same files continues it. The data owner can start a new one with `run --new-history`.
 
@@ -56,6 +56,7 @@ python -m clinical ask --out results --has "diagnosis 59621000" --has "drug lisi
 | `lab 72166-2 is "Never smoker"` | Has this text result |
 | `... first age >= 18` | Only the first record counts, and the patient was 18 or over that day |
 | `... after drug metformin within 365 days` | On a later day than the first metformin start, at most 365 days later. Also `before` |
+| `drug metformin or drug insulin` | Meets either one. Works with any of these conditions |
 | `sex F`, `race white`, `age >= 65` | About the patient. Age is today's, or at death |
 
 `--by sex`, `race`, `ethnicity`, `state` or `age` splits the count.
@@ -67,7 +68,7 @@ $body = '{"has": ["diagnosis 44054006"], "without": ["drug metformin"]}'
 Invoke-RestMethod http://127.0.0.1:8000/count -Method Post -ContentType "application/json" -Body $body
 ```
 
-A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. A `--without` that fits fewer than 10 patients is refused as well, so check its spelling with `codes`. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
+A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. A `--without`, or either side of an `or`, that fits fewer than 10 patients is refused as well, so check its spelling with `codes`. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
 
 ## How it works
 
@@ -97,6 +98,12 @@ A count under 10 is refused. So is a question whose patients differ from an earl
 ```
 python -m pip install -r requirements-dev.txt
 python -m pytest
+```
+
+To count the answer a second time, straight from the CSV files and without any of the code above:
+
+```
+python tests/independent_count.py "path/to/csv folder"
 ```
 
 All test patients are invented. The workflow in `.github` runs them on Windows, Linux and macOS.

@@ -134,8 +134,8 @@ def write_report(path: Path, facts: Facts, checks: list[Check], unique: tuple[in
             ["File", "Read", "Loaded", "Exact repeats removed", "Rejected"],
             ([t.file, t.read, t.loaded, t.repeats, t.rejected] for t in [*facts.tallies, total]),
         ),
-        "`rejects.csv` lists every rejected or removed row and `flags.csv` every row that was kept but changed or doubtful, "
-        "with line number, column and rule. Neither contains the original value.",
+        "In `owner-only`, `rejects.csv` lists every rejected or removed row and `flags.csv` every row that was kept but "
+        "changed or doubtful, with line number, column and rule. Neither contains the original value.",
         "",
     ]
 

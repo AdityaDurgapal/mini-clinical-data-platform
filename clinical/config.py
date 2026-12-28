@@ -32,6 +32,9 @@ MAX_TEXT = 200
 # Words that mean "blank" in unit and category columns. The supplied data uses "null" as a unit.
 NULL_WORDS = ("null", "n/a", "na", "none", "nan")
 
+# Everything with one row per record goes here, readable by the data owner's account only. The rest may be shared.
+OWNER_ONLY = "owner-only"
+
 KEEP, REPLACE, SHIFT, AGE, DROP = "keep", "replace with a made-up ID", "check and shift", "turn into ages", "drop"
 
 
@@ -253,6 +256,11 @@ RULES: dict[str, Rule] = {
         FLAG,
         f"A text of more than {MAX_TEXT} characters was cut out",
         "These are pictures and heart traces; a picture can show a name that no text search finds",
+    ),
+    "RARE_TEXT_REMOVED": Rule(
+        FLAG,
+        f"A text result that fewer than {MIN_COUNT} patients have was cut out",
+        "It could be a note naming someone we have no list for, and so few patients could not be counted anyway",
     ),
     "IDENTIFIER_REMOVED": Rule(FLAG, "A name, ID, address or date was cut out of a text", "Free text is where identity hides"),
 }

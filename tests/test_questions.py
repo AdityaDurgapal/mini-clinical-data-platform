@@ -30,6 +30,7 @@ from clinical.sample import Folder
 @pytest.fixture
 def out(sample: Built, tmp_path: Path) -> Path:
     """A copy of the sample store. The question history is empty; see conftest."""
+    (tmp_path / STORE_FILE).parent.mkdir()
     shutil.copyfile(sample.out / STORE_FILE, tmp_path / STORE_FILE)
     return tmp_path
 
@@ -150,7 +151,7 @@ def test_a_threshold_sweep_is_stopped(build: Builder) -> None:
 def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, private: Path) -> None:
     ask(out, Question(has=("drug metformin",)))
     ask(out, Question(has=("diagnosis 15777000",)))
-    assert [path.name for path in out.iterdir()] == [STORE_FILE]
+    assert [path for path in out.rglob("*") if path.is_file()] == [out / STORE_FILE]
     [history] = private.iterdir()
     with closing(sqlite3.connect(history)) as log:
         assert log.execute("SELECT outcome FROM questions").fetchall() == [("answered",), ("refused",)]
@@ -163,7 +164,8 @@ def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, priv
 )
 def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, private: Path, condition: str) -> None:
     client = TestClient(create_app(out))
-    for body in ({"has": [condition]}, {"has": ["drug metformin"], "without": [condition]}):
+    either = f"drug metformin or {condition}"
+    for body in ({"has": [condition]}, {"has": ["drug metformin"], "without": [condition]}, {"has": [either]}):
         assert client.post("/count", json=body).status_code == 200
     files = [path for folder in (out, private) for path in folder.rglob("*") if path.is_file()]
     assert len(files) == 2
@@ -174,6 +176,21 @@ def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, private:
 def test_a_typing_error_in_without_does_not_give_a_wrong_number(out: Path, typo: str) -> None:
     """Leaving out nobody would answer 18, as if the condition had worked."""
     assert ask(out, Question(has=("drug metformin",), without=(typo,))).count is None
+    assert ask(out, Question(has=(f"drug metformin or {typo}",))).count is None
+
+
+def test_either_of_two_and_a_word_for_several_drugs(build: Builder) -> None:
+    folder = Folder()
+    for number in range(1, 61):
+        patient = folder.patient(number)
+        if number <= 20:
+            folder.drug(patient)
+        if 11 <= number <= 40:
+            folder.drug(patient, code="865098", text="Insulin Lispro 100 UNT/ML Injectable Solution [Humalog]")
+    out = build(folder).out
+    assert ask(out, Question(has=("drug metformin or drug insulin",))).count == 40
+    assert ask(out, Question(has=("drug metformin", "drug insulin"))).count == 10
+    assert ask(out, Question(without=("drug metformin OR drug insulin lispro",))).count == 20
 
 
 # Several answers together
@@ -368,11 +385,11 @@ def test_random_questions_agree_with_a_separate_count(build: Builder, tmp_path: 
     out = build(source.folder, as_of=AS_OF).out
     answered = 0
     for number in range(60):
-        question, expected, lacking = source.question()
+        question, expected, optional = source.question()
         answer = ask(out, question, tmp_path / str(number))
         rest = len(source.people) - len(expected)
         allowed = (
-            len(expected) >= MIN_COUNT and not 0 < rest < MIN_COUNT and min(map(len, lacking), default=MIN_COUNT) >= MIN_COUNT
+            len(expected) >= MIN_COUNT and not 0 < rest < MIN_COUNT and min(map(len, optional), default=MIN_COUNT) >= MIN_COUNT
         )
         assert answer.count == (len(expected) if allowed else None), question
         answered += allowed
@@ -462,10 +479,15 @@ class RandomPatients:
 
     def question(self, by: str | None = None) -> tuple[Question, frozenset[str], list[set[str]]]:
         has = [self._condition() for _ in range(self.chance.randint(1, 3))]
+        either = []
+        if self.chance.random() < 0.3:
+            (one, first), (two, second) = has[0], self._condition()
+            has[0] = (f"{one} or {two}", first | second)
+            either = [first, second]
         without = [self._condition() for _ in range(self.chance.choice((0, 0, 1)))]
         patients = set(self.people).intersection(*(who for _, who in has)).difference(*(who for _, who in without))
         question = Question(tuple(text for text, _ in has), tuple(text for text, _ in without), by)
-        return question, frozenset(patients), [who for _, who in without]
+        return question, frozenset(patients), [*either, *(who for _, who in without)]
 
     def _condition(self) -> tuple[str, set[str]]:
         chance, today = self.chance, date.fromisoformat(AS_OF)

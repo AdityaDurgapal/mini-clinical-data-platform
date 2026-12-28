@@ -12,7 +12,7 @@ from typing import Any
 
 import duckdb
 
-from clinical.config import CODED_FILES, COLUMNS, EARLIEST_DATE, FILES, MAX_TEXT, NULL_WORDS, RULES
+from clinical.config import CODED_FILES, COLUMNS, EARLIEST_DATE, FILES, MAX_TEXT, MIN_COUNT, NULL_WORDS, RULES
 from clinical.identity import REDACTED, IdentityFinder, own_details
 from clinical.reading import SourceFile
 from clinical.reference import lab_rules, lab_units, product_ingredients, read_drug_name
@@ -317,6 +317,12 @@ class Cleaner:
                 column,
                 [(patient, old, new) for patient, old, details in own if (new := finder.redact(old, details)) != old],
             )
+
+        # What is left could still name someone we have no list for. A text that enough patients share cannot be such a note.
+        rare = f"""value_text <> '{REDACTED}' AND lower(value_text) IN (SELECT lower(value_text) FROM observations
+            GROUP BY lower(value_text) HAVING count(DISTINCT patient) < {MIN_COUNT})"""
+        self._flag("observations", "VALUE", "RARE_TEXT_REMOVED", rare)
+        self.sql(f"UPDATE observations SET value_text = '{REDACTED}' WHERE {rare}")
 
     def _replace_text(self, table: str, column: str, changes: list[tuple[str | None, str, str]]) -> None:
         for patient, old, new in changes:

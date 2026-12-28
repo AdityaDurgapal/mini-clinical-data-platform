@@ -75,18 +75,18 @@ Before anything is published, `release.py` opens the finished files and checks t
 4. no text in a patient's own records contains their ordinary-looking name ("Rose") or home town;
 5. no text is too long to be searched;
 6. each lab test has one unit;
-7. the folder holds only the five approved files.
+7. the folder holds only the five approved files, with every file that has one row per record in `owner-only`.
 
 If one fails, nothing is published. If all pass, the whole folder is swapped with the old one, so results are never a mix of two runs. Work in progress is kept beside the output folder, never in it. If a run is cut off, the next one puts the old results back if they were being swapped, and clears the rest.
 
-**What it cannot find:** a person who is not in `patients.csv`, such as a relative. Names after a title ("Dr. Jane Doe"), phone numbers, emails and IDs are removed for anyone, but a plain name of an unknown person cannot be told from other words. That is why texts are never shown to researchers. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
+**What it cannot find:** a person who is not in `patients.csv`, such as a relative. Names after a title ("Dr. Jane Doe"), phone numbers, emails and IDs are removed for anyone, but a plain name of an unknown person ("saw Mary Smith") cannot be told from other words. So a text result is kept only if at least 10 patients have it, which a note about one person never does. **Cost.** 79 results in the supplied data, such as rare cancer stages. No question loses anything: so few patients could not be counted anyway. Names of diagnoses and drugs are not cut this way, because the data owner needs them to check the mapping, so an unknown person's name typed there would stay in the owner's database. A test switches the cleaning of texts off, as a bug might, and the gate stops the release.
 
 It also counts patients who are the only one with their sex, race, ethnicity, state and ten-year age group: 19 of 3,539. That is reported, not blocked. Researchers never see records, and a small folder could otherwise never be published.
 
 ## 11. Questions as short sentences
 
 `drug metformin first age >= 18` is read by one strict pattern, used by both the command line and the API. Anything else is refused as not understood. Values go to the database as parameters, and the database is opened read-only. The research question has no special code: it is three of these conditions.
-**Cost.** It is a small language to learn. It cannot express "either this or that".
+**Cost.** It is a small language to learn. `or` joins two conditions, but there are no brackets.
 
 ## Several questions that together reveal one person
 
@@ -98,7 +98,7 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 - More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. For every new question `history.py` solves it and searches all groups of 1 to 9 that adding and subtracting could give, also ones made of several parts. If one exists, or the search gets too long to be sure, the question is refused. The tests compare this with a separate method that tries every possible group.
 - After 50 different answers about one dataset, the data owner has to look at the history before there are more.
 - Running the pipeline again on the same files continues the history. Only the data owner can start a new one. The history and the results change together: if a release fails, both stay as they were.
-- A "without" condition that fits fewer than 10 patients is refused. With a typing error it would leave out nobody, and the count would look right but be wrong.
+- A "without" condition, or one side of an "or", that fits fewer than 10 patients is refused. With a typing error it would match nobody, and the count would look right but be wrong.
 - The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name.
 - In a breakdown, small groups are hidden. If the total would give a hidden group away, the next smallest group is hidden too. The hidden groups together are also remembered, so asking for one of them later is refused.
 - Every refusal has the same words and status, so 0, 9 and "too close" cannot be told apart.
@@ -108,7 +108,7 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 
 - Outside knowledge. Someone who knows a person's age, state and diagnosis can learn more from allowed answers.
 - Estimates. The check covers exact results of adding and subtracting. Someone can still work out a range, such as "between 8 and 14".
-- Researchers who share answers from different copies, or answers from before and after the source files change, which starts a new history. A data owner who releases often should compare across versions.
+- Researchers who share answers from different copies, or answers from before and after the source files change, which starts a new history. Carrying it over would be safer, but then one added patient would turn the answer to the research question into a refusal. A data owner who releases often should compare across versions.
 - A refusal is itself a small hint.
 - Anyone who can open the database file. It holds one row per record, so it stays with the data owner.
 

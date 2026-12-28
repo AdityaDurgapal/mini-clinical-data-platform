@@ -14,14 +14,14 @@ import duckdb
 
 from clinical import __version__
 from clinical.cleaning import Cleaner, blank_counts
-from clinical.config import FILES, MAX_SHIFT_DAYS, MIN_COUNT, TOP_AGE
+from clinical.config import FILES, MAX_SHIFT_DAYS, MIN_COUNT, OWNER_ONLY, TOP_AGE
 from clinical.history import open_history
 from clinical.identity import IdentityFinder
 from clinical.privacy import DEFAULT_KEY, build_id_tables, dataset_id, load_key
 from clinical.publishing import write_log, write_store
 from clinical.questions import RESEARCH_QUESTION, STORE_FILE, Answer, ask_within
 from clinical.reading import InputError, load_folder
-from clinical.release import RELEASE_FILES, check_files, check_store, count_unique_people, require
+from clinical.release import check_files, check_store, count_unique_people, require, strangers_in
 from clinical.report import Facts, Tally, collect_facts, write_report
 
 MEMORY_LIMIT = "2GB"
@@ -53,6 +53,7 @@ def run(
     try:
         new = work / "release"
         new.mkdir()
+        (new / OWNER_ONLY).mkdir(mode=0o700)
         facts, finder, own = _build(data, work, new, key_path, as_of, shift)
 
         checks = check_store(new / STORE_FILE, finder, own)
@@ -80,7 +81,7 @@ def _check_folders(data: Path, out: Path, key_path: Path) -> None:
         if not out.is_dir():
             raise InputError("The output folder is a file")
         # The whole folder is replaced, so nothing old is left unchecked and nobody's own files are lost.
-        if strangers := sorted(path.name for path in out.iterdir() if path.name not in RELEASE_FILES):
+        if strangers := strangers_in(out):
             raise InputError(f"The output folder holds other files ({', '.join(strangers[:3])}). Choose a new or empty folder")
 
 
@@ -131,8 +132,8 @@ def _build(
         build_id_tables(db, key, shift)
         dataset = dataset_id(key, [sources[name].sha256 for name in FILES])
         write_store(db, new / STORE_FILE, dataset)
-        write_log(db, "rejects", new / "rejects.csv")
-        write_log(db, "flags", new / "flags.csv")
+        write_log(db, "rejects", new / OWNER_ONLY / "rejects.csv")
+        write_log(db, "flags", new / OWNER_ONLY / "flags.csv")
         own = db.execute("""SELECT m.id, o.detail FROM own_details o
             JOIN made_up m ON m.kind = 'patient' AND m.original = o.patient""").fetchall()
         return collect_facts(db, sources, blanks, as_of, dataset), finder, own

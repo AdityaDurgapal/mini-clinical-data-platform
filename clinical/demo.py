@@ -14,6 +14,7 @@ from pathlib import Path
 
 import duckdb
 
+from clinical.config import OWNER_ONLY
 from clinical.identity import IdentityFinder
 from clinical.pipeline import run
 from clinical.privacy import load_key, made_up_id
@@ -137,7 +138,7 @@ def _check_rows(out: Path, key: Path, ids: dict[str, str]) -> list[Result]:
         """The rules that were logged for one patient, looked up by made-up ID as an operator would."""
         found = duckdb.execute(
             "SELECT DISTINCT rule FROM read_csv(?, all_varchar = true) WHERE patient_id = ? ORDER BY rule",
-            [str(out / f"{log}.csv"), made_up_id(secret, "patient", ids[who])],
+            [str(out / OWNER_ONLY / f"{log}.csv"), made_up_id(secret, "patient", ids[who])],
         ).fetchall()
         return ", ".join(rule for (rule,) in found) or "nothing logged"
 
@@ -178,7 +179,7 @@ def _check_rows(out: Path, key: Path, ids: dict[str, str]) -> list[Result]:
         ),
         Result(
             "A name, SSN and date typed into a lab note",
-            "stored as [removed], SSN [removed], seen [removed]",
+            "stored as [removed]",
             f"stored as {stored('hidden', 'value_text', 'observations')}",
         ),
         Result(

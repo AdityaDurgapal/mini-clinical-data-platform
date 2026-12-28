@@ -43,6 +43,13 @@ def product_ingredients() -> dict[str, set[str]]:
     return products
 
 
+@cache
+def drug_groups() -> dict[str, list[str]]:
+    """A word for several ingredients, such as insulin."""
+    groups: dict[str, list[str]] = _load("drugs.toml")["groups"]
+    return groups
+
+
 @dataclass(frozen=True)
 class Drug:
     ingredients: tuple[str, ...]

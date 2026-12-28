@@ -67,6 +67,10 @@ ingredients = [
 # Every current RxNorm product, generic or branded, that contains this ingredient (RxNorm version 07-Dec-2026).
 # It finds metformin under a brand name that nobody has listed. To add an ingredient, look its number up at
 # https://rxnav.nlm.nih.gov and take the SCD and SBD codes from /REST/rxcui/<number>/allrelated.json
+# One word in a question for several ingredients.
+[groups]
+insulin = ["insulin aspart", "insulin glargine", "insulin human isophane", "insulin lispro", "regular insulin human"]
+
 [products]
 "metformin" = [
     "860975", "860977", "860981", "860983", "861004", "861006", "861007", "861010", "861012", "861015",

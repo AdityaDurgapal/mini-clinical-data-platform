@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from clinical.config import OWNER_ONLY
 from clinical.pipeline import RunResult, run
 from clinical.privacy import load_key, made_up_id
 from clinical.questions import open_store
@@ -34,7 +35,7 @@ class Built:
             return db.execute(query, [self.id_of(patient)]).fetchall()
 
     def rules(self, log: str, patient: str) -> list[str]:
-        with (self.out / f"{log}.csv").open(encoding="utf-8", newline="") as file:
+        with (self.out / OWNER_ONLY / f"{log}.csv").open(encoding="utf-8", newline="") as file:
             return sorted(row["rule"] for row in csv.DictReader(file) if row["patient_id"] == self.id_of(patient))
 
 

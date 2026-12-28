@@ -11,7 +11,7 @@ import duckdb
 import pytest
 from conftest import Builder, Built
 
-from clinical.config import COLUMNS, FILES, REJECT, REMOVE, RULES
+from clinical.config import COLUMNS, FILES, OWNER_ONLY, REJECT, REMOVE, RULES
 from clinical.reading import InputError, load_folder
 from clinical.reference import lab_rules, lab_units, read_drug_name
 from clinical.sample import DIABETES, HEADERS, Folder
@@ -59,14 +59,14 @@ LABS: dict[str, tuple[Lab, str | None, list[str], tuple[Any, ...] | None]] = {
     "text result": (
         {"code": "72166-2", "value": "Never smoker", "unit": "", "kind": "text"},
         None,
-        [],
-        (None, "Never smoker", None),
+        ["RARE_TEXT_REMOVED"],  # only two patients in this folder have it
+        (None, "[removed]", None),
     ),
     "null as unit of a text": (
         {"code": "72166-2", "value": "Never smoker", "unit": "null", "kind": "text"},
         None,
-        ["NULL_WORD_BLANKED"],
-        (None, "Never smoker", None),
+        ["NULL_WORD_BLANKED", "RARE_TEXT_REMOVED"],
+        (None, "[removed]", None),
     ),
     "embedded picture": (
         {"code": "scan", "value": "iVBORw0KGgo" + "A" * 300, "unit": "", "kind": "text"},
@@ -197,7 +197,7 @@ def test_a_bad_optional_field_does_not_lose_the_record(messy: Built, people: dic
 
 
 def test_every_row_is_accounted_for(messy: Built) -> None:
-    with (messy.out / "rejects.csv").open(encoding="utf-8", newline="") as file:
+    with (messy.out / OWNER_ONLY / "rejects.csv").open(encoding="utf-8", newline="") as file:
         logged = [row["file"] for row in csv.DictReader(file)]
     for tally in messy.result.tallies:
         assert tally.read == tally.loaded + tally.repeats + tally.rejected
@@ -206,8 +206,8 @@ def test_every_row_is_accounted_for(messy: Built) -> None:
 
 
 def test_the_logs_say_where_and_what_but_never_the_value(messy: Built, people: dict[str, str]) -> None:
-    text = (messy.out / "rejects.csv").read_text(encoding="utf-8")
-    with (messy.out / "rejects.csv").open(encoding="utf-8", newline="") as file:
+    text = (messy.out / OWNER_ONLY / "rejects.csv").read_text(encoding="utf-8")
+    with (messy.out / OWNER_ONLY / "rejects.csv").open(encoding="utf-8", newline="") as file:
         row = next(row for row in csv.DictReader(file) if row["patient_id"] == messy.id_of(people["48 percent"]))
     lines = (messy.data / "observations.csv").read_text(encoding="utf-8").splitlines()
     assert people["48 percent"] in lines[int(row["line"]) - 1]
@@ -250,7 +250,7 @@ def test_broken_lines_lose_only_themselves(build: Builder) -> None:
         file.write(b"\n")
         file.write(f"2015-01-10,,{patient},v,4,last line without an ending".encode())
     again = build(built.data)
-    with (again.out / "rejects.csv").open(encoding="utf-8", newline="") as file:
+    with (again.out / OWNER_ONLY / "rejects.csv").open(encoding="utf-8", newline="") as file:
         assert [(row["line"], row["rule"]) for row in csv.DictReader(file)] == [
             ("6", "WRONG_COLUMN_COUNT"),
             ("7", "BROKEN_QUOTE"),
@@ -273,7 +273,7 @@ def test_a_folder_that_cannot_be_used_is_explained(tmp_path: Any) -> None:
 
 
 def test_a_blank_patient_id_is_rejected(messy: Built) -> None:
-    with (messy.out / "rejects.csv").open(encoding="utf-8", newline="") as file:
+    with (messy.out / OWNER_ONLY / "rejects.csv").open(encoding="utf-8", newline="") as file:
         assert [row["patient_id"] for row in csv.DictReader(file) if row["rule"] == "MISSING_PATIENT_ID"] == [""]
 
 

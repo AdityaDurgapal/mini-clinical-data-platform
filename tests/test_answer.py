@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import independent_count
 import pytest
 from conftest import AS_OF, Builder, Built
 
@@ -15,6 +16,7 @@ from clinical.sample import ANSWER, HEADERS, Folder, sample_folder
 
 def test_the_hand_worked_answer(sample: Built) -> None:
     assert sample.result.answer.count == ANSWER == 12
+    assert independent_count.count(sample.data) == 12
 
 
 @pytest.mark.parametrize("number", range(1, 19 + 1))

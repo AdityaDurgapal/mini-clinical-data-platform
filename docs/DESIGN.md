@@ -1,6 +1,6 @@
 # Mini Clinical Data Platform on one page
 
-**The answer is 66 patients.** A separate script that counts straight from the raw files also gives 66. Counting was the easy part. The hard parts were knowing which rows to trust, and publishing a count without giving anyone away.
+**The answer is 66 patients.** A separate script that counts straight from the raw files also gives 66 (`tests/independent_count.py`). Counting was the easy part. The hard parts were knowing which rows to trust, and publishing a count without giving anyone away.
 
 ## Following one invented patient
 
@@ -16,7 +16,7 @@ Last, the **release gate**, my own feature: the pipeline searches its finished o
 
 **Reject, don't guess.** An HbA1c of "48 %" is probably 48 mmol/mol, but probably is not good enough. It costs us some real results. We repair only when one reading is possible: 25,546 protein results have swapped unit labels, and the two scales are too far apart to confuse.
 
-**Remove what we cannot search.** 1,072 lab "values" are pictures of heart traces stored as text. No text search sees a name inside a picture, so any text over 200 characters is removed. It costs us all heart traces.
+**Remove what we cannot search.** 1,072 lab "values" are pictures of heart traces stored as text. No text search sees a name inside a picture, so any text over 200 characters is removed. So is any text result that fewer than 10 patients share, because it could be a note naming someone we have no list for. It costs us all heart traces and 79 rare results.
 
 ## Trying to break it
 
@@ -26,7 +26,7 @@ Thirteen bad inputs leave the answer at 66. A harder attack uses two allowed que
 
 ## Limits, and what was left out
 
-- The data is pseudonymised, not anonymous: the key and the source files together undo it. The database holds one row per record, so only the data owner may open it. Researchers get the API.
+- The data is pseudonymised, not anonymous: the key and the source files together undo it. The database holds one row per record, so it sits in a folder for the data owner only. Researchers get the API.
 - 5,838 results conflict with another from the same moment. They are flagged, not resolved.
 - Brand names come from a hand-made table. Unknown ones are listed in the report.
 - No random noise, because the brief asks for an exact answer. No logins or web pages, because the API only runs locally.
