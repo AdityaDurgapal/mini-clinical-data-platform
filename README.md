@@ -32,6 +32,16 @@ Never share `owner-only`: a count-only API protects nobody if the database behin
 
 The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time. The history of answered questions is kept in the same folder, one per dataset, and running again on the same files continues it. The data owner can start a new one with `run --new-history`.
 
+**If something does not work**
+
+| You see | Do this |
+| --- | --- |
+| `activate` is blocked in PowerShell | Skip that step and type `.venv\Scripts\python` instead of `python` in every command |
+| `python` is another version | Windows: `py -3.13 -m venv .venv`. macOS and Linux: `python3.13 -m venv .venv` |
+| The answer is refused after you changed a rule | Add `--new-history` to `run`. The new answer is too close to the old one, and together they would expose a few patients |
+| Your own questions are refused | The same check, against every earlier answer. To start with a clean slate, use `run --new-history` |
+| "The output folder holds other files" | Choose a new folder for `--out` |
+
 ## See it handle bad data
 
 ```

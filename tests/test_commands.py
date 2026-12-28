@@ -11,7 +11,8 @@ import pytest
 
 from clinical.__main__ import main
 from clinical.demo import run_demo
-from clinical.sample import Folder
+from clinical.questions import RESEARCH_QUESTION, Question
+from clinical.sample import Folder, sample_folder
 
 
 def test_the_demo_passes_on_the_invented_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -33,6 +34,21 @@ def test_sample_run_ask_and_codes(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert capsys.readouterr().out == "12 patients\n"
     assert main(["codes", "--out", str(out), "diabetes"]) == 0
     assert capsys.readouterr().out.startswith("diagnosis 44054006")
+
+
+def test_a_refusal_after_a_changed_rule_says_what_to_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample_folder().write(tmp_path / "data")
+    command = ["run", "--data", str(tmp_path / "data"), "--out", str(tmp_path / "out"), "--key", str(tmp_path / "key")]
+    assert main(command) == 0
+    assert "--new-history" not in capsys.readouterr().out
+    changed = Question(has=(*RESEARCH_QUESTION.has[:2], "lab 4548-4 > 5.7 %"))  # the same day counts too
+    monkeypatch.setattr("clinical.pipeline.RESEARCH_QUESTION", changed)
+    assert main(command) == 0
+    assert "run again with --new-history" in capsys.readouterr().out
+    assert main([*command, "--new-history"]) == 0
+    assert "Research question: 14 patients" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("name", ["nowhere", "रोगी"])

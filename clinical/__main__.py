@@ -101,6 +101,8 @@ def _run(args: argparse.Namespace) -> int:
     for tally in result.tallies:
         print(f"{tally.file:<14}{tally.read:>12,}{tally.loaded:>12,}{tally.repeats:>10,}{tally.rejected:>10,}")
     print(f"\nResearch question: {result.answer.text}")
+    if result.answer.count is None and not args.new_history:
+        print("If you changed a rule since the last run on this data, run again with --new-history")
     for doubt in result.doubts:
         print(f"Please check: {doubt}")
     print(f"Every release check passed. Finished in {result.seconds:.0f} seconds; see report.md in the output folder.")
