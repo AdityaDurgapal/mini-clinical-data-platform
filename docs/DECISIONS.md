@@ -35,7 +35,7 @@ A numeric result without a unit is rejected, because assuming the usual unit is 
 
 ## 4. Swapped labels of globulin and total protein
 
-**Evidence.** Globulin has 12,773 rows labelled g/L and 10 labelled g/dL, yet all are between 2 and 4. In a living person that is g/dL. The same 12,773 panels list total protein of 60 to 85 "g/dL", which can only be g/L. After correction, albumin plus globulin is on average within 0.3 g/dL of total protein, as it should be.
+**Evidence.** Globulin has 12,773 rows labelled g/L and 10 labelled g/dL, yet all are between 2 and 4. In a living person that is g/dL. The same 12,773 panels list total protein of 60 to 85 "g/dL", which can only be g/L. Albumin plus globulin should roughly equal total protein. After correction they differ by 0.8 g/dL on average. Before it, the gap was more than 50.
 **Choice.** For these two tests the size of the value decides the unit.
 **Cost.** A test-specific rule. It is two entries in `labs.toml`.
 

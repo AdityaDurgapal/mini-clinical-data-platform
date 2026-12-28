@@ -100,7 +100,7 @@ A count under 10 is refused. So is a `--without`, or either side of an `or`, tha
 | `pipeline.py`, `report.py` | Runs the steps in order; writes the report |
 | `sample.py`, `demo.py` | Invented patients; the demo |
 
-- [One-page design and limits](docs/DESIGN.md)
+- [Design walkthrough and limits](docs/DESIGN.md)
 - [Decisions and their reasons](docs/DECISIONS.md), including how several questions together can reveal one person
 - [Demo script](docs/DEMO.md)
 
