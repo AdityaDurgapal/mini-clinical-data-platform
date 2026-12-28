@@ -15,14 +15,14 @@ cannot contain SQL.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
 from clinical.config import EVENTS, MAX_ANSWERS, MIN_COUNT, TOP_AGE
-from clinical.history import combine_to_few, open_history
+from clinical.history import History, combine_to_few, open_history
 from clinical.privacy import DEFAULT_KEY
 
 STORE_FILE = "clinical.duckdb"
@@ -86,12 +86,20 @@ _EVENT = re.compile(
 _PERSON = re.compile(r"(?P<field>sex|race|ethnicity|state)\s+(?P<value>[\w \-]{1,60})", re.IGNORECASE)
 _PERSON_AGE = re.compile(r"age\s*(?P<op>>=|<=|>|<)\s*(?P<age>\d{1,3})", re.IGNORECASE)
 
+_ORDER_WORDS = re.compile(r"\b(?:first|age|after|before|within)\b")
+NOT_UNDERSTOOD = (
+    "Not understood. Examples: 'diagnosis 44054006', 'drug metformin first age >= 18', "
+    "'lab 4548-4 > 5.7 % after drug metformin within 365 days', 'sex F'"
+)
+
 Sql = tuple[str, list[Any]]
 
 
 def _matching(kind: str, name: str) -> Sql:
     """Which records are about this diagnosis, drug or test."""
     name = " ".join(name.lower().split())
+    if _ORDER_WORDS.search(name):  # "drug metformin within 30 days" has no "after", so "within" would be part of the name
+        raise QuestionError(NOT_UNDERSTOOD)
     if kind == "drug" and not name.isdigit():
         return "list_contains(ingredients, ?)", [name]
     if " " in name:
@@ -116,10 +124,7 @@ def _patients_meeting(db: duckdb.DuckDBPyConnection, condition: str) -> Sql:
         return f"SELECT patient_id FROM patients WHERE lower({match['field'].lower()}) = lower(?)", [match["value"]]
     match = _EVENT.fullmatch(condition)
     if not match:
-        raise QuestionError(
-            "Not understood. Examples: 'diagnosis 44054006', 'drug metformin first age >= 18', "
-            "'lab 4548-4 > 5.7 % after drug metformin within 365 days', 'sex F'"
-        )
+        raise QuestionError(NOT_UNDERSTOOD)
 
     kind = match["kind"].lower()
     records, record_values = _matching(kind, match["name"])
@@ -180,32 +185,69 @@ def open_store(folder: Path) -> duckdb.DuckDBPyConnection:
     return duckdb.connect(str(path), read_only=True, config={"enable_external_access": "false"})
 
 
+@dataclass(frozen=True)
+class _Found:
+    """The patients behind a question, before deciding whether they may be counted."""
+
+    dataset: str
+    everyone: frozenset[str]
+    having: list[frozenset[str]]
+    lacking: list[frozenset[str]]
+    groups: dict[str, frozenset[str]]
+
+    @property
+    def patients(self) -> frozenset[str]:
+        return self.everyone.intersection(*self.having).difference(*self.lacking)
+
+
 def ask(folder: Path, question: Question, private: Path | None = None) -> Answer:
     """Count distinct patients. The answer is recorded in the private folder, the one that holds the key,
     because later questions are compared with it."""
+    found = _find(folder, question)
+    with open_history(private or DEFAULT_KEY.parent, found.dataset) as history:
+        return _answer(history, question, found)
+
+
+def ask_within(history: History, folder: Path, question: Question) -> Answer:
+    """The same, as part of something larger that can still fail, such as a release."""
+    return _answer(history, question, _find(folder, question))
+
+
+def _find(folder: Path, question: Question) -> _Found:
     if not question.has and not question.without:
         raise QuestionError("Give at least one condition")
     if question.by and question.by not in BREAKDOWNS:
         raise QuestionError(f"A breakdown is one of: {', '.join(BREAKDOWNS)}")
-
     with open_store(folder) as db:
-        dataset = db.execute("SELECT dataset FROM settings").fetchall()[0][0]
-        everyone = _ids(db, "SELECT patient_id FROM patients", [])
-        having = [_ids(db, *_patients_meeting(db, condition)) for condition in question.has]
-        lacking = [_ids(db, *_patients_meeting(db, condition)) for condition in question.without]
-        found = everyone.intersection(*having).difference(*lacking)
-        groups = _split(db, found, question.by) if question.by else {}
-
-    with open_history(private or DEFAULT_KEY.parent, dataset) as history:
-        answered = history.answered()
-        if len(answered) >= MAX_ANSWERS and found not in answered:
-            raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
-        # The total number of patients is public, so it counts as already answered.
-        answer, revealed = _decide(found, groups, [everyone, *answered])
-        history.record(
-            {"has": _loggable(question.has, having), "without": _loggable(question.without, lacking), "by": question.by},
-            revealed,
+        found = _Found(
+            db.execute("SELECT dataset FROM settings").fetchall()[0][0],
+            _ids(db, "SELECT patient_id FROM patients", []),
+            [_ids(db, *_patients_meeting(db, condition)) for condition in question.has],
+            [_ids(db, *_patients_meeting(db, condition)) for condition in question.without],
+            {},
         )
+        return replace(found, groups=_split(db, found.patients, question.by)) if question.by else found
+
+
+def _answer(history: History, question: Question, found: _Found) -> Answer:
+    answered = history.answered()
+    if len(answered) >= MAX_ANSWERS and found.patients not in answered:
+        raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
+    if any(len(ids) < MIN_COUNT for ids in found.lacking):
+        # Leaving out nobody is most likely a typing error, and leaving out a few would show how many they are.
+        answer = Answer(None, dict.fromkeys(found.groups))
+        revealed: list[frozenset[str]] = []
+    else:
+        # The total number of patients is public, so it counts as already answered.
+        answer, revealed = _decide(found.patients, found.groups, [found.everyone, *answered])
+    history.record(
+        {
+            "has": _loggable(question.has, found.having),
+            "without": _loggable(question.without, found.lacking),
+            "by": question.by,
+        },
+        revealed,
+    )
     return answer
 
 

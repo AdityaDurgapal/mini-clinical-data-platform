@@ -162,24 +162,26 @@ RULES: dict[str, Rule] = {
         "An optional field should not remove a whole patient",
     ),
     # Dates
-    "MISSING_DATE": Rule(REJECT, "Drug start or lab date is blank", "Before-and-after questions need it", column="date"),
+    "MISSING_DATE": Rule(
+        REJECT,
+        "Diagnosis start, drug start or lab date is blank",
+        "We cannot tell when it happened, or whether it did",
+        column="date",
+    ),
     "IMPOSSIBLE_DATE": Rule(
         REJECT,
-        "Drug start or lab date is not a real date, or is before 1850",
+        "Diagnosis start, drug start or lab date is not a real date, or is before 1850",
         "30 February has no single correct reading",
         column="date",
     ),
-    "FUTURE_DATE": Rule(REJECT, "Drug start or lab date is after the as-of date", "It cannot have happened yet", column="date"),
+    "FUTURE_DATE": Rule(
+        REJECT, "Diagnosis start, drug start or lab date is after the as-of date", "It cannot have happened yet", column="date"
+    ),
     "BEFORE_BIRTH": Rule(
         REJECT,
-        "Drug start or lab date is before the patient was born",
+        "Diagnosis start, drug start or lab date is before the patient was born",
         "One of the two dates is wrong and we cannot tell which",
         column="date",
-    ),
-    "START_DATE_BLANKED": Rule(
-        FLAG,
-        "Diagnosis start is missing or fails a date rule",
-        "The brief counts a diagnosis from any date, so a bad date must not remove it",
     ),
     "STOP_DATE_BLANKED": Rule(
         FLAG,

@@ -22,9 +22,15 @@ def lab_units() -> dict[str, str]:
 
 @cache
 def lab_rules() -> dict[str, list[dict[str, Any]]]:
-    """The conversions, swapped labels and limits."""
+    """The conversions (one line per unit and test), swapped labels and limits."""
     tables = _load("labs.toml")
-    return {name: tables[name] for name in ("conversions", "swapped_labels", "limits")}
+    conversions = [
+        {**rule, "from": unit, "test": test}
+        for rule in tables["conversions"]
+        for unit in rule["from"]
+        for test in rule.get("tests", ["any"])
+    ]
+    return {"conversions": conversions, "swapped_labels": tables["swapped_labels"], "limits": tables["limits"]}
 
 
 @cache

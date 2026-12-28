@@ -142,12 +142,10 @@ class Cleaner:
             CREATE TABLE {name} AS SELECT
                 r.line, text_of(r.PATIENT) AS patient, text_of(r.ENCOUNTER) AS encounter, text_of(r.CODE) AS code,
                 text_of(r.DESCRIPTION) AS description,
-                CASE WHEN date_rule(r.START, p.birth, as_of) IS NULL THEN day_of(r.START) END AS start_date,
-                day_of(r.STOP) AS stop_date, text_of(r.STOP) IS NOT NULL AS has_stop,
-                p.birth, p.death, CASE {_LINK_RULES} END AS rule
+                day_of(r.START) AS start_date, day_of(r.STOP) AS stop_date, text_of(r.STOP) IS NOT NULL AS has_stop,
+                p.birth, p.death, CASE {_LINK_RULES} ELSE date_rule(r.START, p.birth, as_of) END AS rule
             FROM {name}_raw r CROSS JOIN settings LEFT JOIN patients p ON p.id = text_of(r.PATIENT)""")
-        self._move_rejects(name)
-        self._flag(name, "START", "START_DATE_BLANKED", "start_date IS NULL")
+        self._move_rejects(name, "START")
         self._finish_events(name, "start_date", "START")
 
     def _clean_medications(self) -> None:
@@ -194,7 +192,7 @@ class Cleaner:
                 LEFT JOIN patients p ON p.id = text_of(r.PATIENT)
                 LEFT JOIN labs lab ON lab.code = text_of(r.CODE)
             ), labelled AS (
-                SELECT *, CASE WHEN litre_from IS NOT NULL AND written IN ('g/L', 'g/dL')
+                SELECT *, CASE WHEN litre_from IS NOT NULL AND lower(written) IN ('g/l', 'g/dl')
                     THEN CASE WHEN num >= litre_from THEN 'g/L' ELSE 'g/dL' END ELSE written END AS actual
                 FROM linked
             ), converted AS (
@@ -204,7 +202,7 @@ class Cleaner:
                     CASE WHEN standard IS NULL THEN written
                          WHEN lower(actual) = lower(standard) OR c.slope IS NOT NULL THEN standard END AS unit
                 FROM labelled l LEFT JOIN conversions c
-                    ON c.from_unit = l.actual AND c.to_unit = l.standard AND c.test IN ('any', text_of(l.CODE))
+                    ON lower(c.from_unit) = lower(l.actual) AND c.to_unit = l.standard AND c.test IN ('any', text_of(l.CODE))
             )
             SELECT line, text_of(PATIENT) AS patient, text_of(ENCOUNTER) AS encounter, text_of(CODE) AS code,
                 text_of(DESCRIPTION) AS description, day_of(DATE) AS date, text_of(DATE) AS moment, birth, death,
@@ -272,7 +270,7 @@ class Cleaner:
         self._create(
             "conversions",
             "test VARCHAR, from_unit VARCHAR, to_unit VARCHAR, slope DOUBLE, intercept DOUBLE",
-            [(c.get("test", "any"), c["from"], c["to"], c["slope"], c["intercept"]) for c in rules["conversions"]],
+            [(c["test"], c["from"], c["to"], c["slope"], c["intercept"]) for c in rules["conversions"]],
         )
 
     def _create(self, name: str, columns: str, rows: list[tuple[Any, ...]]) -> None:

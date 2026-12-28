@@ -50,7 +50,7 @@ python -m clinical ask --out results --has "diagnosis 59621000" --has "drug lisi
 
 | Condition | Meaning |
 | --- | --- |
-| `diagnosis 44054006` | Has this diagnosis, on any date |
+| `diagnosis 44054006` | Has this diagnosis, whenever it started |
 | `drug metformin` | Has started this ingredient, also as part of a combination |
 | `lab 4548-4 > 5.7 %` | Has a result above this value |
 | `lab 72166-2 is "Never smoker"` | Has this text result |
@@ -67,7 +67,7 @@ $body = '{"has": ["diagnosis 44054006"], "without": ["drug metformin"]}'
 Invoke-RestMethod http://127.0.0.1:8000/count -Method Post -ContentType "application/json" -Body $body
 ```
 
-A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
+A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. A `--without` that fits fewer than 10 patients is refused as well, so check its spelling with `codes`. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
 
 ## How it works
 

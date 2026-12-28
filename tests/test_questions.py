@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import json
+import operator
 import random
 import shutil
 import sqlite3
 from contextlib import closing
+from datetime import date
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
+from typing import Any, ClassVar
 
 import duckdb
 import pytest
-from conftest import Builder, Built
+from conftest import AS_OF, Builder, Built
 from fastapi.testclient import TestClient
 
 from clinical.api import create_app
+from clinical.config import MIN_COUNT
 from clinical.history import combine_to_few
 from clinical.pipeline import run
 from clinical.questions import REFUSAL, STORE_FILE, Answer, Question, QuestionError, ask, find_codes, open_store
@@ -48,6 +52,9 @@ def out(sample: Built, tmp_path: Path) -> Path:
         ("drug metformin age >= 95", "one group"),
         ("patient P-0123456789abcdef0123", "Not understood"),
         ("", "Not understood"),
+        ("drug metformin within 30 days", "Not understood"),
+        ("lab 4548-4 after drug metformin first", "Not understood"),
+        ("drug metformin age 18", "Not understood"),
     ],
 )
 def test_invalid_conditions_are_explained(out: Path, private: Path, condition: str, message: str) -> None:
@@ -83,6 +90,17 @@ def test_first_means_the_first_record_of_all(build: Builder) -> None:
     built = build(folder)
     assert ask(built.out, Question(has=("drug metformin first age >= 18",))).count == 10
     assert ask(built.out, Question(has=("drug metformin age >= 18",))).count == 20
+
+
+def test_two_results_on_the_first_day_both_count_as_first(build: Builder) -> None:
+    folder = Folder()
+    for number in range(1, 31):
+        patient = folder.patient(number)
+        for value in ("5.0", "9.0") if number <= 10 else ():
+            folder.lab(patient, value=value)
+    out = build(folder).out
+    assert ask(out, Question(has=("lab 4548-4 > 7 % first",))).count == 10
+    assert ask(out, Question(has=("lab 4548-4 < 7 % first",))).count == 10
 
 
 def test_before_after_and_the_same_day(build: Builder) -> None:
@@ -150,6 +168,12 @@ def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, private:
     files = [path for folder in (out, private) for path in folder.rglob("*") if path.is_file()]
     assert len(files) == 2
     assert [path.name for path in files if b"jane" in path.read_bytes().lower()] == []
+
+
+@pytest.mark.parametrize("typo", ["drug metforminnn", "sex female", "diagnosis 123", "lab 4548-4 > 99 %"])
+def test_a_typing_error_in_without_does_not_give_a_wrong_number(out: Path, typo: str) -> None:
+    """Leaving out nobody would answer 18, as if the condition had worked."""
+    assert ask(out, Question(has=("drug metformin",), without=(typo,))).count is None
 
 
 # Several answers together
@@ -334,3 +358,146 @@ def test_codes_of_rare_conditions_are_not_listed(out: Path) -> None:
 def test_the_store_cannot_be_changed_through_a_question(out: Path) -> None:
     with open_store(out) as db, pytest.raises(duckdb.Error):
         db.execute("DELETE FROM patients").fetchall()
+
+
+# Any question: compared with a separate count in plain Python, straight from the invented source rows
+
+
+def test_random_questions_agree_with_a_separate_count(build: Builder, tmp_path: Path) -> None:
+    source = RandomPatients(seed=1)
+    out = build(source.folder, as_of=AS_OF).out
+    answered = 0
+    for number in range(60):
+        question, expected, lacking = source.question()
+        answer = ask(out, question, tmp_path / str(number))
+        rest = len(source.people) - len(expected)
+        allowed = (
+            len(expected) >= MIN_COUNT and not 0 < rest < MIN_COUNT and min(map(len, lacking), default=MIN_COUNT) >= MIN_COUNT
+        )
+        assert answer.count == (len(expected) if allowed else None), question
+        answered += allowed
+    assert 15 < answered < 50  # both outcomes are really tested
+
+
+def test_random_sessions_never_give_a_small_group_away(build: Builder, tmp_path: Path) -> None:
+    """Many questions with breakdowns, one after the other. Everything shown so far must not add up to a small group."""
+    source = RandomPatients(seed=2)
+    out = build(source.folder, as_of=AS_OF).out
+    shown_groups = 0
+    for session in range(5):
+        published = [frozenset(source.people)]
+        for _ in range(12):
+            question, expected, _ = source.question(by=source.chance.choice([None, "sex", "race", "age"]))
+            answer = ask(out, question, tmp_path / str(session))
+            if answer.count is None:
+                assert set(answer.groups.values()) <= {None}
+                continue
+            assert answer.count == len(expected)
+            published.append(expected)
+            for name, count in answer.groups.items():
+                group = frozenset(who for who in expected if source.group_of(who, str(question.by)) == name)
+                if count is not None:
+                    assert count == len(group) >= MIN_COUNT
+                    published.append(group)
+                    shown_groups += 1
+        assert not combine_to_few(published)
+    assert shown_groups > 5
+
+
+class RandomPatients:
+    """Invented patients with few different dates, so that events on the same day, before and after are all common."""
+
+    DAYS = (date(2010, 1, 1), date(2012, 2, 29), date(2015, 6, 15), date(2015, 6, 16), date(2016, 6, 14), date(2020, 1, 1))
+    DRUGS: ClassVar = {
+        "metformin": ("860975", "Metformin 500 MG Oral Tablet"),
+        "lisinopril": ("314076", "lisinopril 10 MG Oral Tablet"),
+    }
+    CODES = ("44054006", "59621000")
+
+    def __init__(self, seed: int) -> None:
+        self.chance = chance = random.Random(seed)  # noqa: S311 (not used for secrets)
+        self.folder = Folder()
+        self.people: dict[str, dict[str, Any]] = {}
+        self.events: dict[tuple[str, str], list[tuple[str, date, float]]] = {}
+        for number in range(1, 201):
+            born = date(chance.choice((1925, 1950, 1970, 1997, 1998)), chance.randint(1, 12), chance.randint(1, 28))
+            facts: dict[str, Any] = {
+                "born": born,
+                "sex": chance.choice("FM"),
+                "race": chance.choice(("white", "white", "black", "asian")),
+            }
+            who = self.folder.patient(number, born.isoformat(), facts["sex"], RACE=facts["race"])
+            self.people[who] = facts
+            for name, (code, text) in self.DRUGS.items():
+                for day in chance.sample(self.DAYS, chance.choice((0, 1, 1, 2, 3))):
+                    self.folder.drug(who, day.isoformat(), code, text)
+                    self._add("drug", name, who, day)
+            for code in self.CODES:
+                if chance.random() < 0.6:
+                    day = chance.choice(self.DAYS)
+                    self.folder.diagnosis(who, day.isoformat(), code, "Invented")
+                    self._add("diagnosis", code, who, day)
+            for day in chance.choices(self.DAYS, k=chance.randint(0, 5)):  # sometimes two results on one day
+                value = chance.randint(40, 90) / 10
+                if chance.random() < 0.3:  # the other unit
+                    raw = chance.randint(20, 75)
+                    value = round(raw * 0.09148 + 2.152, 4)
+                    self.folder.lab(who, day.isoformat(), str(raw), "mmol/mol")
+                else:
+                    self.folder.lab(who, day.isoformat(), str(value))
+                self._add("lab", "4548-4", who, day, value)
+
+    def _add(self, kind: str, name: str, who: str, day: date, value: float = 0) -> None:
+        self.events.setdefault((kind, name), []).append((who, day, value))
+
+    def age(self, who: str, day: date) -> int:
+        born: date = self.people[who]["born"]
+        return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+    def group_of(self, who: str, by: str) -> str:
+        if by != "age":
+            return str(self.people[who][by])
+        tens = self.age(who, date.fromisoformat(AS_OF)) // 10 * 10
+        return "90+" if tens >= 90 else f"{tens}-{tens + 9}"
+
+    def question(self, by: str | None = None) -> tuple[Question, frozenset[str], list[set[str]]]:
+        has = [self._condition() for _ in range(self.chance.randint(1, 3))]
+        without = [self._condition() for _ in range(self.chance.choice((0, 0, 1)))]
+        patients = set(self.people).intersection(*(who for _, who in has)).difference(*(who for _, who in without))
+        question = Question(tuple(text for text, _ in has), tuple(text for text, _ in without), by)
+        return question, frozenset(patients), [who for _, who in without]
+
+    def _condition(self) -> tuple[str, set[str]]:
+        chance, today = self.chance, date.fromisoformat(AS_OF)
+        compare = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+        if chance.random() < 0.15:
+            sex = chance.choice("FM")
+            return f"sex {sex}", {who for who, facts in self.people.items() if facts["sex"] == sex}
+        if chance.random() < 0.15:
+            op, limit = chance.choice([(">=", 90), ("<", 90), (">", 60), ("<=", 54)])
+            return f"age {op} {limit}", {who for who in self.people if compare[op](self.age(who, today), limit)}
+
+        kind, name = chance.choice(sorted(self.events))
+        text, rows = f"{kind} {name}", self.events[kind, name]
+        first = {who: min(day for other, day, _ in rows if other == who) for who, _, _ in rows}
+        if kind == "lab" and chance.random() < 0.7:
+            op, level = chance.choice(sorted(compare)), chance.randint(45, 85) / 10
+            text += f" {op} {level} %"
+            rows = [row for row in rows if compare[op](row[2], level)]
+        if chance.random() < 0.4:  # the first record of all, whatever its value
+            text += " first"
+            rows = [row for row in rows if row[1] == first[row[0]]]
+        if chance.random() < 0.4:
+            op, limit = chance.choice(sorted(compare)), chance.choice((18, 40, 65))
+            text += f" age {op} {limit}"
+            rows = [row for row in rows if compare[op](self.age(row[0], row[1]), limit)]
+        if chance.random() < 0.5:
+            anchor = chance.choice(sorted(self.events))
+            order, sign = chance.choice((("after", 1), ("before", -1)))
+            starts: dict[str, date] = {}
+            for who, day, _ in self.events[anchor]:
+                starts[who] = min(day, starts.get(who, day))
+            days = chance.choice((None, 1, 365, 2000))
+            text += f" {order} {anchor[0]} {anchor[1]}" + (f" within {days} days" if days else "")
+            rows = [row for row in rows if row[0] in starts and 0 < sign * (row[1] - starts[row[0]]).days <= (days or 99999)]
+        return text, {who for who, _, _ in rows}

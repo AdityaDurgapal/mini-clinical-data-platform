@@ -110,107 +110,136 @@
 
 # value in "to" = slope * value in "from" + intercept. Leave out "test" when it is true for any test.
 [[conversions]]
-from = "mmol/mol"
+from = ["mmol/mol"]
 to = "%"
-test = "4548-4"
+tests = ["4548-4"]
 slope = 0.09148
 intercept = 2.152
 why = "The standard (IFCC to NGSP) HbA1c formula: 48 mmol/mol is 6.5%."
 
 [[conversions]]
-from = "[iU]/L"
+from = ["percent"]
+to = "%"
+slope = 1.0
+intercept = 0.0
+why = "The same unit in words."
+
+[[conversions]]
+from = ["[iU]/L", "IU/L"]
 to = "U/L"
 slope = 1.0
 intercept = 0.0
-why = "Two spellings of international units per litre."
+why = "Spellings of international units per litre."
 
 [[conversions]]
-from = "IU/L"
-to = "U/L"
-slope = 1.0
-intercept = 0.0
-why = "Two spellings of international units per litre."
-
-[[conversions]]
-from = "mL/min"
+from = ["mL/min"]
 to = "mL/min/{1.73_m2}"
 slope = 1.0
 intercept = 0.0
 why = "The test's own definition is already per 1.73 square metres; only the label was shortened."
 
 [[conversions]]
-from = "K/uL"
+from = ["K/uL"]
 to = "10*3/uL"
 slope = 1.0
 intercept = 0.0
 why = "K means thousand."
 
 [[conversions]]
-from = "10*3/uL"
+from = ["10*3/uL"]
 to = "K/uL"
 slope = 1.0
 intercept = 0.0
 why = "K means thousand."
 
 [[conversions]]
-from = "g/L"
+from = ["mmHg", "mm Hg"]
+to = "mm[Hg]"
+slope = 1.0
+intercept = 0.0
+why = "Spellings of millimetres of mercury."
+
+[[conversions]]
+from = ["degC", "°C", "C"]
+to = "Cel"
+slope = 1.0
+intercept = 0.0
+why = "Spellings of degrees Celsius."
+
+[[conversions]]
+from = ["[degF]", "degF", "°F", "F"]
+to = "Cel"
+slope = 0.5555555556
+intercept = -17.7777777778
+why = "Exact by definition."
+
+[[conversions]]
+from = ["g/L"]
 to = "g/dL"
 slope = 0.1
 intercept = 0.0
 why = "Ten decilitres in a litre."
 
 [[conversions]]
-from = "lb"
+from = ["lb", "[lb_av]"]
 to = "kg"
 slope = 0.45359237
 intercept = 0.0
 why = "Exact by definition."
 
 [[conversions]]
-from = "[lb_av]"
-to = "kg"
-slope = 0.45359237
-intercept = 0.0
-why = "Exact by definition."
-
-[[conversions]]
-from = "g"
+from = ["g"]
 to = "kg"
 slope = 0.001
 intercept = 0.0
 why = "Exact by definition."
 
 [[conversions]]
-from = "in"
+from = ["in", "[in_i]"]
 to = "cm"
 slope = 2.54
 intercept = 0.0
 why = "Exact by definition."
 
 [[conversions]]
-from = "[in_i]"
-to = "cm"
-slope = 2.54
-intercept = 0.0
-why = "Exact by definition."
-
-[[conversions]]
-from = "m"
+from = ["m"]
 to = "cm"
 slope = 100.0
 intercept = 0.0
 why = "Exact by definition."
 
 [[conversions]]
-from = "[degF]"
-to = "Cel"
-slope = 0.5555555556
-intercept = -17.7777777778
-why = "Exact by definition."
+from = ["mmol/L"]
+to = "mg/dL"
+tests = ["2339-0", "2345-7"]
+slope = 18.016
+intercept = 0.0
+why = "Glucose weighs 180.16 g/mol: 5.5 mmol/L is 99 mg/dL."
 
-# Tests whose g/L and g/dL labels are swapped in the source. The two scales are ten times apart and
-# do not overlap in living people, so the value itself shows the real unit: below "litre_from" it can
-# only be g/dL, from there up only g/L.
+[[conversions]]
+from = ["mmol/L"]
+to = "mg/dL"
+tests = ["2093-3", "2085-9", "18262-6"]
+slope = 38.67
+intercept = 0.0
+why = "Cholesterol weighs 386.7 g/mol: 5.2 mmol/L is 201 mg/dL."
+
+[[conversions]]
+from = ["mmol/L"]
+to = "mg/dL"
+tests = ["2571-8"]
+slope = 88.57
+intercept = 0.0
+why = "The usual average for triglycerides, 885.7 g/mol: 1.7 mmol/L is 151 mg/dL."
+
+[[conversions]]
+from = ["umol/L"]
+to = "mg/dL"
+tests = ["2160-0", "38483-4"]
+slope = 0.011312
+intercept = 0.0
+why = "Creatinine weighs 113.12 g/mol: 88.4 umol/L is 1 mg/dL."
+
 [[swapped_labels]]
 test = "10834-0"
 litre_from = 10.0

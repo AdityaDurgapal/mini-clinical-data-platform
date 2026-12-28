@@ -8,6 +8,7 @@ There is one history per dataset and key: running the pipeline again on the same
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -27,22 +28,26 @@ def history_file(private: Path, dataset: str) -> Path:
     return private / f"history-{dataset}.sqlite"
 
 
-def start_new_history(private: Path, dataset: str) -> None:
-    """The data owner's decision, never a researcher's. The old history is set aside, not deleted."""
-    path = history_file(private, dataset)
-    if path.exists():
-        path.rename(path.with_name(f"{path.stem}-until-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.sqlite"))
-
-
 class History:
-    def __init__(self, log: sqlite3.Connection) -> None:
+    """Changes count only when the block that opened the history ends without an error."""
+
+    def __init__(self, log: sqlite3.Connection, path: Path) -> None:
         self._log = log
+        self._path = path
+        self.set_aside: Path | None = None
         log.execute("CREATE TABLE IF NOT EXISTS answered (patients TEXT UNIQUE)")
         log.execute("CREATE TABLE IF NOT EXISTS questions (asked_at TEXT, question TEXT, outcome TEXT)")
         log.execute("BEGIN IMMEDIATE")  # two questions at once must not miss each other
 
     def answered(self) -> list[Patients]:
         return [frozenset(json.loads(row[0])) for row in self._log.execute("SELECT patients FROM answered")]
+
+    def start_again(self) -> None:
+        """The data owner's decision, never a researcher's. The old history is set aside, not deleted."""
+        self.set_aside = self._path.with_name(f"{self._path.stem}-until-{datetime.now(UTC):%Y%m%dT%H%M%S%f}.sqlite")
+        shutil.copy2(self._path, self.set_aside)
+        self._log.execute("DELETE FROM answered")
+        self._log.execute("DELETE FROM questions")
 
     def record(self, question: dict[str, object], revealed: Sequence[Patients]) -> None:
         self._log.executemany("INSERT OR IGNORE INTO answered VALUES (?)", [(json.dumps(sorted(ids)),) for ids in revealed])
@@ -54,7 +59,6 @@ class History:
                 "answered" if revealed else "refused",
             ),
         )
-        self._log.execute("COMMIT")
 
 
 @contextmanager
@@ -64,7 +68,14 @@ def open_history(private: Path, dataset: str) -> Iterator[History]:
     path.touch(mode=0o600)
     path.chmod(0o600)  # also when the folder or file was already there with wider permissions
     with closing(sqlite3.connect(path, timeout=30, isolation_level=None)) as log:
-        yield History(log)
+        history = History(log, path)
+        try:
+            yield history
+        except BaseException:
+            if history.set_aside:
+                history.set_aside.unlink(missing_ok=True)
+            raise  # closing without COMMIT undoes everything
+        log.execute("COMMIT")
 
 
 def combine_to_few(answers: Sequence[Patients]) -> bool:

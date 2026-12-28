@@ -163,7 +163,7 @@ def write_report(path: Path, facts: Facts, checks: list[Check], unique: tuple[in
         ["Known conversion", "Formula", "Reason"],
         (
             [
-                f"{c['from']} to {c['to']}" + (f" ({c['test']} only)" if "test" in c else ""),
+                f"{c['from']} to {c['to']}" + (f" ({c['test']} only)" if c["test"] != "any" else ""),
                 f"{c['slope']:.6g} x value" + (f" {c['intercept']:+.6g}" if c["intercept"] else ""),
                 c["why"],
             ]

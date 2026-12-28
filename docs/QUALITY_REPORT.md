@@ -38,11 +38,10 @@ Rows affected in each file, including rules that found nothing.
 | `PATIENT_REJECTED` | reject | The patient's own row was rejected | Separates a knock-on loss from an unknown ID | 0 | 0 | 0 | 0 |
 | `BIRTH_DATE_BLANKED` | keep and flag | Birth date blank, impossible or in the future; age becomes unknown | The person still has diagnoses to count; only age questions leave them out | 0 | 0 | 0 | 0 |
 | `DEATH_DATE_BLANKED` | keep and flag | Death date impossible, in the future or before birth | An optional field should not remove a whole patient | 0 | 0 | 0 | 0 |
-| `MISSING_DATE` | reject | Drug start or lab date is blank | Before-and-after questions need it | 0 | 0 | 0 | 0 |
-| `IMPOSSIBLE_DATE` | reject | Drug start or lab date is not a real date, or is before 1850 | 30 February has no single correct reading | 0 | 0 | 0 | 0 |
-| `FUTURE_DATE` | reject | Drug start or lab date is after the as-of date | It cannot have happened yet | 0 | 0 | 0 | 0 |
-| `BEFORE_BIRTH` | reject | Drug start or lab date is before the patient was born | One of the two dates is wrong and we cannot tell which | 0 | 0 | 0 | 0 |
-| `START_DATE_BLANKED` | keep and flag | Diagnosis start is missing or fails a date rule | The brief counts a diagnosis from any date, so a bad date must not remove it | 0 | 0 | 0 | 0 |
+| `MISSING_DATE` | reject | Diagnosis start, drug start or lab date is blank | We cannot tell when it happened, or whether it did | 0 | 0 | 0 | 0 |
+| `IMPOSSIBLE_DATE` | reject | Diagnosis start, drug start or lab date is not a real date, or is before 1850 | 30 February has no single correct reading | 0 | 0 | 0 | 0 |
+| `FUTURE_DATE` | reject | Diagnosis start, drug start or lab date is after the as-of date | It cannot have happened yet | 0 | 0 | 0 | 0 |
+| `BEFORE_BIRTH` | reject | Diagnosis start, drug start or lab date is before the patient was born | One of the two dates is wrong and we cannot tell which | 0 | 0 | 0 | 0 |
 | `STOP_DATE_BLANKED` | keep and flag | Stop date is impossible or before the start | The start is still certain. A stop that was always blank means ongoing | 0 | 0 | 70 | 0 |
 | `AFTER_DEATH` | keep and flag | The event is dated after the patient's death | Can be real, such as a death certificate or a late lab result | 0 | 0 | 141 | 2,081 |
 | `MISSING_CODE` | reject | The code is blank | We cannot tell what the record is about | 0 | 0 | 0 | 0 |
@@ -80,11 +79,21 @@ A row can have several flags. Rows marked "keep and flag" are loaded.
 | Known conversion | Formula | Reason |
 | --- | --- | --- |
 | mmol/mol to % (4548-4 only) | 0.09148 x value +2.152 | The standard (IFCC to NGSP) HbA1c formula: 48 mmol/mol is 6.5%. |
-| [iU]/L to U/L | 1 x value | Two spellings of international units per litre. |
-| IU/L to U/L | 1 x value | Two spellings of international units per litre. |
+| percent to % | 1 x value | The same unit in words. |
+| [iU]/L to U/L | 1 x value | Spellings of international units per litre. |
+| IU/L to U/L | 1 x value | Spellings of international units per litre. |
 | mL/min to mL/min/{1.73_m2} | 1 x value | The test's own definition is already per 1.73 square metres; only the label was shortened. |
 | K/uL to 10*3/uL | 1 x value | K means thousand. |
 | 10*3/uL to K/uL | 1 x value | K means thousand. |
+| mmHg to mm[Hg] | 1 x value | Spellings of millimetres of mercury. |
+| mm Hg to mm[Hg] | 1 x value | Spellings of millimetres of mercury. |
+| degC to Cel | 1 x value | Spellings of degrees Celsius. |
+| °C to Cel | 1 x value | Spellings of degrees Celsius. |
+| C to Cel | 1 x value | Spellings of degrees Celsius. |
+| [degF] to Cel | 0.555556 x value -17.7778 | Exact by definition. |
+| degF to Cel | 0.555556 x value -17.7778 | Exact by definition. |
+| °F to Cel | 0.555556 x value -17.7778 | Exact by definition. |
+| F to Cel | 0.555556 x value -17.7778 | Exact by definition. |
 | g/L to g/dL | 0.1 x value | Ten decilitres in a litre. |
 | lb to kg | 0.453592 x value | Exact by definition. |
 | [lb_av] to kg | 0.453592 x value | Exact by definition. |
@@ -92,7 +101,14 @@ A row can have several flags. Rows marked "keep and flag" are loaded.
 | in to cm | 2.54 x value | Exact by definition. |
 | [in_i] to cm | 2.54 x value | Exact by definition. |
 | m to cm | 100 x value | Exact by definition. |
-| [degF] to Cel | 0.555556 x value -17.7778 | Exact by definition. |
+| mmol/L to mg/dL (2339-0 only) | 18.016 x value | Glucose weighs 180.16 g/mol: 5.5 mmol/L is 99 mg/dL. |
+| mmol/L to mg/dL (2345-7 only) | 18.016 x value | Glucose weighs 180.16 g/mol: 5.5 mmol/L is 99 mg/dL. |
+| mmol/L to mg/dL (2093-3 only) | 38.67 x value | Cholesterol weighs 386.7 g/mol: 5.2 mmol/L is 201 mg/dL. |
+| mmol/L to mg/dL (2085-9 only) | 38.67 x value | Cholesterol weighs 386.7 g/mol: 5.2 mmol/L is 201 mg/dL. |
+| mmol/L to mg/dL (18262-6 only) | 38.67 x value | Cholesterol weighs 386.7 g/mol: 5.2 mmol/L is 201 mg/dL. |
+| mmol/L to mg/dL (2571-8 only) | 88.57 x value | The usual average for triglycerides, 885.7 g/mol: 1.7 mmol/L is 151 mg/dL. |
+| umol/L to mg/dL (2160-0 only) | 0.011312 x value | Creatinine weighs 113.12 g/mol: 88.4 umol/L is 1 mg/dL. |
+| umol/L to mg/dL (38483-4 only) | 0.011312 x value | Creatinine weighs 113.12 g/mol: 88.4 umol/L is 1 mg/dL. |
 
 ## Unfamiliar content
 

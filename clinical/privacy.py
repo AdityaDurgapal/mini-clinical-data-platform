@@ -5,6 +5,8 @@ from __future__ import annotations
 import hmac
 import os
 import secrets
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 import duckdb
@@ -32,11 +34,10 @@ MADE_UP_ID = f"[{''.join(prefix for prefix, _ in _KINDS.values())}]-[0-9a-f]{{{I
 
 def load_key(path: Path) -> bytes:
     """Read the secret key, creating it on first use. Losing it means new IDs on the next run."""
-    if not path.exists():
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # Readable by the owner only, where the system supports it.
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as f:
-            f.write(secrets.token_hex(32))
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Only the first of two runs that start together creates it. Readable by the owner only, where the system supports it.
+    with suppress(FileExistsError), open(path, "x", encoding="ascii", opener=partial(os.open, mode=0o600)) as file:
+        file.write(secrets.token_hex(32))
     path.chmod(0o600)  # also when the file was copied here with wider permissions
     key = path.read_text(encoding="ascii").strip()
     if len(key) < 32:

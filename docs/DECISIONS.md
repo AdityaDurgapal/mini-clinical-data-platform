@@ -6,7 +6,7 @@ Each one has the choice, the reason, what it costs, and what would change it. Nu
 
 | Words in the brief | Our reading | Effect of the other reading |
 | --- | --- | --- |
-| Type 2 diabetes | SNOMED code 44054006 on any date. Prediabetes and complications have other codes | Requiring no diagnosis at all also gives 66 here |
+| Type 2 diabetes | SNOMED code 44054006 on any real date, before or after metformin. Prediabetes and complications have other codes | Requiring no diagnosis at all also gives 66 here |
 | Aged 18 or over | Whole birthdays passed on the day of the *first* metformin start | Ignoring age also gives 66 here |
 | Metformin | Any drug with that ingredient, also in a combination | Only one metformin product is in the data |
 | HbA1c above 5.7% | LOINC 4548-4, strictly above | |
@@ -28,7 +28,7 @@ Dates are taken from the text without converting time zones, which could move an
 ## 3. Reject, blank or repair
 
 - **Reject** the row when the bad part is needed: an unknown patient, no code, an impossible lab date, a value that is not a number.
-- **Blank the field and keep the row** when the bad part is optional. A wrong stop date does not make the start wrong. A diagnosis with a bad date stays, because the brief accepts any date.
+- **Blank the field and keep the row** when the bad part is optional. A wrong stop date does not make the start wrong. A diagnosis needs a real start date, like every other event: the brief accepts any date, but 30 February is not one. That rejects no row here.
 - **Repair** only when one reading is possible: a known unit formula, or a blank drug name whose code is the same product everywhere else.
 
 A numeric result without a unit is rejected, because assuming the usual unit is a guess. It affects no row here. Two different rows with one patient ID are both rejected with all that patient's records, because keeping the first would be a guess about who the person is.
@@ -97,7 +97,8 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 - The API remembers the set of patients behind every answer. A new question is refused if its set differs from an earlier one by 1 to 9 people. The set of all patients counts as already answered.
 - More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. For every new question `history.py` solves it and searches all groups of 1 to 9 that adding and subtracting could give, also ones made of several parts. If one exists, or the search gets too long to be sure, the question is refused. The tests compare this with a separate method that tries every possible group.
 - After 50 different answers about one dataset, the data owner has to look at the history before there are more.
-- Running the pipeline again on the same files continues the history. Only the data owner can start a new one.
+- Running the pipeline again on the same files continues the history. Only the data owner can start a new one. The history and the results change together: if a release fails, both stay as they were.
+- A "without" condition that fits fewer than 10 patients is refused. With a typing error it would leave out nobody, and the count would look right but be wrong.
 - The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name.
 - In a breakdown, small groups are hidden. If the total would give a hidden group away, the next smallest group is hidden too. The hidden groups together are also remembered, so asking for one of them later is refused.
 - Every refusal has the same words and status, so 0, 9 and "too close" cannot be told apart.

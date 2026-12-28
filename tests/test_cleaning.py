@@ -101,7 +101,8 @@ def messy(build: Builder, people: dict[str, str]) -> Built:
     folder.diagnosis(person("bad birth", "1960-02-30"))
     folder.drug(people["bad birth"])
     folder.diagnosis(person("bad death", DEATHDATE="1950-01-01"))
-    folder.diagnosis(person("bad diagnosis date"), "2019-02-30")
+    for start in ("2019-02-30", "", "2099-01-01", "1950-01-01"):
+        folder.diagnosis(person("bad diagnosis date") if start == "2019-02-30" else people["bad diagnosis date"], start)
     folder.diagnosis(person("blank diagnosis code"), code="")
     folder.drug(person("stops first"), STOP="2016-02-01")
     folder.drug(person("ongoing"))
@@ -133,6 +134,33 @@ def test_lab_rules(messy: Built, people: dict[str, str], name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("code", "value", "unit", "stored"),
+    [
+        ("8480-6", "120", "mmHg", (120, "mm[Hg]")),
+        ("8310-5", "98.6", "°F", (37, "Cel")),
+        ("8310-5", "98.6", "F", (37, "Cel")),
+        ("8310-5", "37", "C", (37, "Cel")),
+        ("4548-4", "6.5", "percent", (6.5, "%")),
+        ("4548-4", "48", "MMOL/MOL", (6.543, "%")),
+        ("2339-0", "5.5", "mmol/L", (99.088, "mg/dL")),
+        ("2093-3", "5.2", "mmol/L", (201.084, "mg/dL")),
+        ("2571-8", "1.7", "mmol/L", (150.569, "mg/dL")),
+        ("2160-0", "88.4", "umol/L", (1, "mg/dL")),
+        ("3094-0", "5", "mmol/L", None),  # urea is not cholesterol: no formula of its own, so rejected
+        ("10834-0", "3", "kg", None),  # only g/L and g/dL labels can be swapped
+        ("10834-0", "30", "G/DL", (3, "g/dL")),
+    ],
+)
+def test_units_other_laboratories_use(build: Builder, code: str, value: str, unit: str, stored: tuple[float, str] | None) -> None:
+    folder = Folder()
+    patient = folder.patient(1)
+    folder.lab(patient, code=code, value=value, unit=unit)
+    built = build(folder)
+    assert built.rows("observations", patient, "round(value_num, 3), unit") == ([stored] if stored else [])
+    assert built.rules("rejects", patient) == ([] if stored else ["WRONG_UNIT"])
+
+
+@pytest.mark.parametrize(
     ("name", "rejects", "flags"),
     [
         ("two answers", [], ["CONFLICTING_RESULT", "CONFLICTING_RESULT"]),
@@ -140,7 +168,7 @@ def test_lab_rules(messy: Built, people: dict[str, str], name: str) -> None:
         ("dead", [], ["AFTER_DEATH"]),
         ("bad birth", [], ["BIRTH_DATE_BLANKED"]),
         ("bad death", [], ["DEATH_DATE_BLANKED"]),
-        ("bad diagnosis date", [], ["START_DATE_BLANKED"]),
+        ("bad diagnosis date", ["BEFORE_BIRTH", "FUTURE_DATE", "IMPOSSIBLE_DATE", "MISSING_DATE"], []),
         ("blank diagnosis code", ["MISSING_CODE"], []),
         ("stops first", [], ["STOP_DATE_BLANKED"]),
         ("ongoing", [], []),
@@ -161,7 +189,7 @@ def test_other_rules(messy: Built, people: dict[str, str], name: str, rejects: l
 def test_a_bad_optional_field_does_not_lose_the_record(messy: Built, people: dict[str, str]) -> None:
     assert messy.rows("medications", people["bad birth"], "age") == [(None,)]
     assert messy.rows("patients", people["bad death"], "death_date") == [(None,)]
-    assert messy.rows("conditions", people["bad diagnosis date"], "code, date") == [(DIABETES[0], None)]
+    assert messy.rows("conditions", people["bad diagnosis date"], "code") == []
     assert messy.rows("medications", people["stops first"], "stop_date, ingredients") == [(None, ["metformin"])]
     assert messy.rows("medications", people["no name"], "ingredients") == [(["metformin"],)]
     assert messy.rows("medications", people["unseen brand"], "ingredients") == [(["metformin"],)]
