@@ -108,7 +108,7 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 
 - Outside knowledge. Someone who knows a person's age, state and diagnosis can learn more from allowed answers.
 - Estimates. The check covers exact results of adding and subtracting. Someone can still work out a range, such as "between 8 and 14".
-- Researchers who share answers from different copies, or answers from before and after the source files change, which starts a new history. Carrying it over would be safer, but then one added patient would turn the answer to the research question into a refusal. A data owner who releases often should compare across versions.
+- Researchers who share answers from different copies, or answers from before and after the source files or the rules change, which starts a new history. Carrying it over would be safer, but then one added patient would turn the answer to the research question into a refusal. A data owner who releases often should compare across versions.
 - A refusal is itself a small hint.
 - Anyone who can open the database file. It holds one row per record, so it stays with the data owner.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import tempfile
@@ -130,13 +131,19 @@ def _build(
 
         key = load_key(key_path)
         build_id_tables(db, key, shift)
-        dataset = dataset_id(key, [sources[name].sha256 for name in FILES])
+        dataset = dataset_id(key, [*(sources[name].sha256 for name in FILES), _rules_version()])
         write_store(db, new / STORE_FILE, dataset)
         write_log(db, "rejects", new / OWNER_ONLY / "rejects.csv")
         write_log(db, "flags", new / OWNER_ONLY / "flags.csv")
         own = db.execute("""SELECT m.id, o.detail FROM own_details o
             JOIN made_up m ON m.kind = 'patient' AND m.original = o.patient""").fetchall()
         return collect_facts(db, sources, blanks, as_of, dataset), finder, own
+
+
+def _rules_version() -> str:
+    """Changes with any edit to this program. New rules give a new dataset, so they start a new question history."""
+    files = sorted(path for path in Path(__file__).parent.iterdir() if path.suffix in (".py", ".toml"))
+    return hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()
 
 
 def _write_manifest(path: Path, facts: Facts, shift: bool) -> None:
