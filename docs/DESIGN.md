@@ -20,9 +20,9 @@ Last, the **release gate**, my own feature: the pipeline searches its finished o
 
 ## Trying to break it
 
-Thirteen bad inputs leave the answer at 66. A harder attack uses two allowed questions. Say 120 patients have diabetes and 119 of them are under 90: together, the answers expose one person. The API remembers which patients each answer covered and refuses a question that differs by 1 to 9 people. It also treats all answers so far as a set of equations, and refuses if adding and subtracting them could reveal any such group.
+Thirteen bad inputs leave the answer at 66. A harder attack uses two allowed questions. Say 120 patients have diabetes and 119 of them are under 90: together, the answers expose one person. The brief asks how we would handle this, not to build it. We built it as an option, `--strict`: it remembers which patients each answer covered, treats all answers as a set of equations, and refuses a question if adding and subtracting could reveal a group of 1 to 9 people. It is off by default, because it also refuses reasonable follow-up questions.
 
-**The weakest part:** someone who already knows facts about a person can still learn more from allowed answers, and a new version of the data starts a new history. Logins and human review would be the next step.
+**The weakest part:** without `--strict`, someone patient can subtract answers. Even with it, someone who already knows facts about a person can learn more. Logins and human review would be the next step.
 
 ## Limits, and what was left out
 

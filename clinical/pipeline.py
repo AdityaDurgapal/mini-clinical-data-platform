@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import tempfile
@@ -16,11 +15,10 @@ import duckdb
 from clinical import __version__
 from clinical.cleaning import Cleaner, blank_counts
 from clinical.config import FILES, MAX_SHIFT_DAYS, MIN_COUNT, OWNER_ONLY, TOP_AGE
-from clinical.history import open_history
 from clinical.identity import IdentityFinder
 from clinical.privacy import DEFAULT_KEY, build_id_tables, dataset_id, load_key
 from clinical.publishing import write_log, write_store
-from clinical.questions import RESEARCH_QUESTION, STORE_FILE, Answer, ask_within
+from clinical.questions import RESEARCH_QUESTION, STORE_FILE, Answer, ask
 from clinical.reading import InputError, load_folder
 from clinical.release import check_files, check_store, count_unique_people, require, strangers_in
 from clinical.report import Facts, Tally, collect_facts, write_report
@@ -43,7 +41,6 @@ def run(
     key_path: Path = DEFAULT_KEY,
     as_of: str | None = None,
     shift: bool = True,
-    new_history: bool = False,
 ) -> RunResult:
     """Build everything in a temporary folder; swap it with ``out`` only after every check has passed."""
     started = time.perf_counter()
@@ -59,15 +56,11 @@ def run(
 
         checks = check_store(new / STORE_FILE, finder, own)
         require(checks)
-        # The history changes only if the release goes out. Until then, questions to the old results wait.
-        with open_history(key_path.parent, facts.dataset) as history:
-            if new_history:
-                history.start_again()
-            answer = ask_within(history, new, RESEARCH_QUESTION)
-            write_report(new / "report.md", facts, checks, count_unique_people(new / STORE_FILE), answer)
-            _write_manifest(new / "manifest.json", facts, shift)
-            require(check_files(new, finder))
-            _publish(new, out, work / PREVIOUS)
+        answer = ask(new, RESEARCH_QUESTION)
+        write_report(new / "report.md", facts, checks, count_unique_people(new / STORE_FILE), answer)
+        _write_manifest(new / "manifest.json", facts, shift)
+        require(check_files(new, finder))
+        _publish(new, out, work / PREVIOUS)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return RunResult(facts.tallies, answer, time.perf_counter() - started, facts.doubts)
@@ -131,19 +124,13 @@ def _build(
 
         key = load_key(key_path)
         build_id_tables(db, key, shift)
-        dataset = dataset_id(key, [*(sources[name].sha256 for name in FILES), _rules_version()])
+        dataset = dataset_id(key, [sources[name].sha256 for name in FILES])
         write_store(db, new / STORE_FILE, dataset)
         write_log(db, "rejects", new / OWNER_ONLY / "rejects.csv")
         write_log(db, "flags", new / OWNER_ONLY / "flags.csv")
         own = db.execute("""SELECT m.id, o.detail FROM own_details o
             JOIN made_up m ON m.kind = 'patient' AND m.original = o.patient""").fetchall()
         return collect_facts(db, sources, blanks, as_of, dataset), finder, own
-
-
-def _rules_version() -> str:
-    """Changes with any edit to this program. New rules give a new dataset, so they start a new question history."""
-    files = sorted(path for path in Path(__file__).parent.iterdir() if path.suffix in (".py", ".toml"))
-    return hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()
 
 
 def _write_manifest(path: Path, facts: Facts, shift: bool) -> None:

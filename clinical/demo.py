@@ -191,16 +191,17 @@ def _check_rows(out: Path, key: Path, ids: dict[str, str]) -> list[Result]:
 
 
 def _check_questions(out: Path, private: Path) -> list[Result]:
-    one_patient = ask(out, Question(has=("diagnosis 999999999",)), private)
-    nobody = ask(out, Question(has=("diagnosis 999999998",)), private)
+    one_patient = ask(out, Question(has=("diagnosis 999999999",)))
+    nobody = ask(out, Question(has=("diagnosis 999999998",)))
 
-    # The research question is already answered. Without "on a later day" it includes a few more people.
+    # With --strict, questions are compared. Without "on a later day" the same question includes a few more people.
+    ask(out, RESEARCH_QUESTION, private)
     *others, lab = RESEARCH_QUESTION.has
     nearly_the_same = ask(out, replace(RESEARCH_QUESTION, has=(*others, lab.split(" after ")[0])), private)
 
     before = _fingerprint(out / STORE_FILE)
     try:
-        ask(out, Question(has=(f"diagnosis {DIABETES[0]}'; DROP TABLE patients; --",)), private)
+        ask(out, Question(has=(f"diagnosis {DIABETES[0]}'; DROP TABLE patients; --",)))
         injection = "accepted"
     except QuestionError:
         injection = "invalid question"
@@ -212,7 +213,7 @@ def _check_questions(out: Path, private: Path) -> list[Result]:
             "refused, both with the same words" if one_patient == nobody and nobody.count is None else "told apart",
         ),
         Result(
-            "A second question that differs from an answered one by a few patients",
+            "With --strict: a second question that differs from an answered one by a few patients",
             "refused",
             "refused" if nearly_the_same.count is None else "answered",
         ),

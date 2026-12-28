@@ -7,7 +7,7 @@ from dataclasses import dataclass
 # The brief: refuse counts under 10. Change it here and every answer, breakdown and report follows.
 MIN_COUNT = 10
 
-# Different answers that may be given about one dataset. The more answers, the more can be combined, so after
+# With --strict: different answers that may be given about one dataset. The more answers, the more can be combined, so after
 # this many the data owner has to look at the history and decide whether to start a new one.
 MAX_ANSWERS = 50
 

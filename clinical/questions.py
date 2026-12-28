@@ -23,8 +23,7 @@ from typing import Any
 import duckdb
 
 from clinical.config import EVENTS, MAX_ANSWERS, MIN_COUNT, OWNER_ONLY, TOP_AGE
-from clinical.history import History, combine_to_few, open_history
-from clinical.privacy import DEFAULT_KEY
+from clinical.history import combine_to_few, open_history
 from clinical.reference import drug_groups
 
 STORE_FILE = f"{OWNER_ONLY}/clinical.duckdb"
@@ -36,8 +35,11 @@ BREAKDOWNS = {
     "state": "state",
     "age": f"CASE WHEN age >= {TOP_AGE} THEN '{TOP_AGE}+' ELSE (age // 10 * 10) || '-' || (age // 10 * 10 + 9) END",
 }
-# One message for every refusal: 0, 9 and "too close to an earlier question" must look the same.
-REFUSAL = f"Refused: fewer than {MIN_COUNT} patients, or too close to an earlier question."
+# One message for every refusal, so that it does not tell which of these it was, or whether the count was 0 or 9.
+REFUSAL = (
+    f"Refused: fewer than {MIN_COUNT} patients in the answer, in one of its conditions, "
+    "or (only with --strict) in the difference from earlier answers."
+)
 
 
 class QuestionError(ValueError):
@@ -211,17 +213,30 @@ class _Found:
         return any(len(ids) < MIN_COUNT for parts in optional for ids in parts)
 
 
-def ask(folder: Path, question: Question, private: Path | None = None) -> Answer:
-    """Count distinct patients. The answer is recorded in the private folder, the one that holds the key,
-    because later questions are compared with it."""
+def ask(folder: Path, question: Question, history: Path | None = None) -> Answer:
+    """Count distinct patients, or refuse a count under MIN_COUNT.
+
+    With a history folder the question is also compared with the ones asked there before, and refused if the answers
+    together would give away a small group. Use the folder that holds the key, never the results.
+    """
     found = _find(folder, question)
-    with open_history(private or DEFAULT_KEY.parent, found.dataset) as history:
-        return _answer(history, question, found)
-
-
-def ask_within(history: History, folder: Path, question: Question) -> Answer:
-    """The same, as part of something larger that can still fail, such as a release."""
-    return _answer(history, question, _find(folder, question))
+    if history is None:
+        return _answer(found, [])[0]
+    with open_history(history, found.dataset) as earlier:
+        answered = earlier.answered()
+        if len(answered) >= MAX_ANSWERS and found.patients not in answered:
+            raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
+        # The total number of patients is public, so it counts as already answered.
+        answer, revealed = _answer(found, [found.everyone, *answered])
+        earlier.record(
+            {
+                "has": _loggable(question.has, found.having),
+                "without": _loggable(question.without, found.lacking),
+                "by": question.by,
+            },
+            revealed,
+        )
+        return answer
 
 
 def _find(folder: Path, question: Question) -> _Found:
@@ -240,25 +255,10 @@ def _find(folder: Path, question: Question) -> _Found:
         return replace(found, groups=_split(db, found.patients, question.by)) if question.by else found
 
 
-def _answer(history: History, question: Question, found: _Found) -> Answer:
-    answered = history.answered()
-    if len(answered) >= MAX_ANSWERS and found.patients not in answered:
-        raise QuestionError(f"The limit of {MAX_ANSWERS} answers about this data is reached. Ask the data owner")
+def _answer(found: _Found, known: list[frozenset[str]]) -> tuple[Answer, list[frozenset[str]]]:
     if found.misleading:
-        answer = Answer(None, dict.fromkeys(found.groups))
-        revealed: list[frozenset[str]] = []
-    else:
-        # The total number of patients is public, so it counts as already answered.
-        answer, revealed = _decide(found.patients, found.groups, [found.everyone, *answered])
-    history.record(
-        {
-            "has": _loggable(question.has, found.having),
-            "without": _loggable(question.without, found.lacking),
-            "by": question.by,
-        },
-        revealed,
-    )
-    return answer
+        return Answer(None, dict.fromkeys(found.groups)), []
+    return _decide(found.patients, found.groups, known)
 
 
 def _parts(db: duckdb.DuckDBPyConnection, condition: str) -> list[frozenset[str]]:

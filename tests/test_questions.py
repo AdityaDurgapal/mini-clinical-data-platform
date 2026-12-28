@@ -29,7 +29,7 @@ from clinical.sample import Folder
 
 @pytest.fixture
 def out(sample: Built, tmp_path: Path) -> Path:
-    """A copy of the sample store. The question history is empty; see conftest."""
+    """A copy of the sample store."""
     (tmp_path / STORE_FILE).parent.mkdir()
     shutil.copyfile(sample.out / STORE_FILE, tmp_path / STORE_FILE)
     return tmp_path
@@ -58,10 +58,10 @@ def out(sample: Built, tmp_path: Path) -> Path:
         ("drug metformin age 18", "Not understood"),
     ],
 )
-def test_invalid_conditions_are_explained(out: Path, private: Path, condition: str, message: str) -> None:
+def test_invalid_conditions_are_explained(out: Path, history: Path, condition: str, message: str) -> None:
     with pytest.raises(QuestionError, match=message):
-        ask(out, Question(has=(condition,)))
-    assert list(private.iterdir()) == []
+        ask(out, Question(has=(condition,)), history)
+    assert list(history.iterdir()) == []
 
 
 def test_a_question_without_conditions_or_with_an_unknown_breakdown_is_invalid(out: Path) -> None:
@@ -127,8 +127,8 @@ def test_text_results_can_be_counted(build: Builder) -> None:
 # Refusals
 
 
-def test_every_refusal_looks_the_same(out: Path) -> None:
-    client = TestClient(create_app(out))
+def test_every_refusal_looks_the_same(out: Path, history: Path) -> None:
+    client = TestClient(create_app(out, history))
     assert client.post("/count", json={"has": ["drug metformin"]}).json()["count"] == 18
     nobody = client.post("/count", json={"has": ["diagnosis 123"]})
     one = client.post("/count", json={"has": ["diagnosis 15777000"]})
@@ -139,21 +139,23 @@ def test_every_refusal_looks_the_same(out: Path) -> None:
     assert nobody.json() == {"refused": True, "count": None, "groups": {}, "message": REFUSAL}
 
 
-def test_a_threshold_sweep_is_stopped(build: Builder) -> None:
+def test_a_threshold_sweep_is_stopped(build: Builder, history: Path) -> None:
     folder = Folder()
     for number in range(1, 41):
         folder.lab(folder.patient(number), value=f"{6 + number / 10}")
     out = build(folder).out
-    answers = [ask(out, Question(has=(f"lab 4548-4 > {value} %",))).count for value in ("7.0", "7.1", "7.2", "8.0", "7.0")]
+    answers = [
+        ask(out, Question(has=(f"lab 4548-4 > {value} %",)), history).count for value in ("7.0", "7.1", "7.2", "8.0", "7.0")
+    ]
     assert answers == [30, None, None, 20, 30]
 
 
-def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, private: Path) -> None:
-    ask(out, Question(has=("drug metformin",)))
-    ask(out, Question(has=("diagnosis 15777000",)))
+def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, history: Path) -> None:
+    ask(out, Question(has=("drug metformin",)), history)
+    ask(out, Question(has=("diagnosis 15777000",)), history)
     assert [path for path in out.rglob("*") if path.is_file()] == [out / STORE_FILE]
-    [history] = private.iterdir()
-    with closing(sqlite3.connect(history)) as log:
+    [file] = history.iterdir()
+    with closing(sqlite3.connect(file)) as log:
         assert log.execute("SELECT outcome FROM questions").fetchall() == [("answered",), ("refused",)]
         assert [len(json.loads(ids)) for (ids,) in log.execute("SELECT patients FROM answered")] == [18]
 
@@ -162,12 +164,12 @@ def test_the_history_is_kept_apart_and_never_holds_a_small_count(out: Path, priv
     "condition",
     ['lab 72166-2 is "Jane Doe"', "drug jane doe", "state jane doe", "lab 4548-4 after drug jane doe", "diagnosis jane-doe"],
 )
-def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, private: Path, condition: str) -> None:
-    client = TestClient(create_app(out))
+def test_a_name_typed_into_a_question_is_not_stored_anywhere(out: Path, history: Path, condition: str) -> None:
+    client = TestClient(create_app(out, history))
     either = f"drug metformin or {condition}"
     for body in ({"has": [condition]}, {"has": ["drug metformin"], "without": [condition]}, {"has": [either]}):
         assert client.post("/count", json=body).status_code == 200
-    files = [path for folder in (out, private) for path in folder.rglob("*") if path.is_file()]
+    files = [path for folder in (out, history) for path in folder.rglob("*") if path.is_file()]
     assert len(files) == 2
     assert [path.name for path in files if b"jane" in path.read_bytes().lower()] == []
 
@@ -196,14 +198,14 @@ def test_either_of_two_and_a_word_for_several_drugs(build: Builder) -> None:
 # Several answers together
 
 
-def test_three_answers_cannot_be_combined_to_find_a_small_group(build: Builder) -> None:
+def test_three_answers_cannot_be_combined_to_find_a_small_group(build: Builder, history: Path) -> None:
     """The total minus one large group minus another leaves 3 people. No two of these answers are close."""
     out = groups_of(build, {"white": 30, "black": 20, "native": 3}, others=20)
     sick = "diagnosis 44054006"
-    assert ask(out, Question(has=(sick,))).count == 53
-    assert ask(out, Question(has=(sick, "race white"))).count == 30
-    assert ask(out, Question(has=(sick, "race black"))).count is None
-    assert ask(out, Question(has=("race black",))).count == 40  # says nothing about the 3
+    assert ask(out, Question(has=(sick,)), history).count == 53
+    assert ask(out, Question(has=(sick, "race white")), history).count == 30
+    assert ask(out, Question(has=(sick, "race black")), history).count is None
+    assert ask(out, Question(has=("race black",)), history).count == 40  # says nothing about the 3
 
 
 @pytest.mark.parametrize(
@@ -222,7 +224,7 @@ def test_combining_answers(answers: list[range], few: bool) -> None:
     assert combine_to_few([frozenset(map(str, answer)) for answer in answers]) is few
 
 
-def test_six_answers_cannot_be_combined_to_find_a_small_group(build: Builder) -> None:
+def test_six_answers_cannot_be_combined_to_find_a_small_group(build: Builder, history: Path) -> None:
     """Q2 - Q1 - Q4 + Q6 leaves E and F, 6 people. No two answers are close, and no single equation shows it."""
     sizes = {"A": 8, "B": 11, "C": 2, "D": 6, "E": 3, "F": 3, "G": 8}
     questions = ("CG", "ACEF", "AFG", "ABC", "CDE", "BCG")
@@ -235,7 +237,7 @@ def test_six_answers_cannot_be_combined_to_find_a_small_group(build: Builder) ->
                 if group in groups:
                     folder.diagnosis(patient, code=str(code), text=f"Invented {code}")
     out = build(folder).out
-    answers = [ask(out, Question(has=(f"diagnosis {code}",))).count for code in range(901, 907)]
+    answers = [ask(out, Question(has=(f"diagnosis {code}",)), history).count for code in range(901, 907)]
     assert answers[:3] == [10, 16, 19]
     assert None in answers[3:]
 
@@ -286,14 +288,14 @@ def test_a_question_that_cannot_be_checked_in_time_is_refused(monkeypatch: pytes
     assert combine_to_few(ring) is True
 
 
-def test_the_number_of_answers_is_limited(build: Builder, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_number_of_answers_is_limited(build: Builder, monkeypatch: pytest.MonkeyPatch, history: Path) -> None:
     monkeypatch.setattr("clinical.questions.MAX_ANSWERS", 1)
     out = groups_of(build, {"white": 30, "black": 20}, others=20)
-    assert ask(out, Question(has=("race white",))).count == 50
-    assert ask(out, Question(has=("race white",))).count == 50
+    assert ask(out, Question(has=("race white",)), history).count == 50
+    assert ask(out, Question(has=("race white",)), history).count == 50
     for condition in ("race black", "diagnosis 1"):  # a large and an empty group get the same message
         with pytest.raises(QuestionError, match="limit of 1 answers"):
-            ask(out, Question(has=(condition,)))
+            ask(out, Question(has=(condition,)), history)
 
 
 def test_running_again_on_the_same_files_continues_the_history(build: Builder, tmp_path: Path) -> None:
@@ -306,10 +308,14 @@ def test_running_again_on_the_same_files_continues_the_history(build: Builder, t
     assert ask(out, first, key.parent).count == 30
     run(data, out, key)
     assert ask(out, close, key.parent).count is None
-    # Only the data owner can start again, and the old history is kept.
-    run(data, out, key, new_history=True)
-    assert ask(out, close, key.parent).count == 29
-    assert len(list(key.parent.glob("history-*.sqlite"))) == 2
+
+
+def test_questions_are_only_compared_when_asked_to(out: Path) -> None:
+    """The rule in the brief is a minimum of 10. Comparing questions is an extra, and off unless --strict is used."""
+    assert ask(out, Question(has=("drug metformin",))).count == 18
+    assert ask(out, Question(has=("drug metformin", "diagnosis 44054006"))).count == 17
+    assert ask(out, Question(has=("drug metformin",))).count == 18
+    assert [path for path in out.rglob("*") if path.is_file()] == [out / STORE_FILE]  # nothing is kept
 
 
 # Breakdowns
@@ -329,12 +335,12 @@ def groups_of(build: Builder, races: dict[str, int], others: int = 0) -> Path:
 DIABETES = Question(has=("diagnosis 44054006",), by="race")
 
 
-def test_a_hidden_group_cannot_be_found_by_subtraction(build: Builder) -> None:
+def test_a_hidden_group_cannot_be_found_by_subtraction(build: Builder, history: Path) -> None:
     out = groups_of(build, {"white": 30, "black": 20, "asian": 12, "native": 3}, others=20)
-    assert ask(out, DIABETES) == Answer(65, {"asian": None, "black": 20, "native": None, "white": 30})
+    assert ask(out, DIABETES, history) == Answer(65, {"asian": None, "black": 20, "native": None, "white": 30})
     # Asking for the second hidden group directly would give the first one away.
-    assert ask(out, Question(has=("diagnosis 44054006", "race asian"))).count is None
-    assert ask(out, Question(has=("diagnosis 44054006", "race black"))).count == 20
+    assert ask(out, Question(has=("diagnosis 44054006", "race asian")), history).count is None
+    assert ask(out, Question(has=("diagnosis 44054006", "race black")), history).count == 20
 
 
 def test_an_empty_group_is_hidden_like_a_small_one(build: Builder) -> None:
@@ -386,13 +392,12 @@ def test_random_questions_agree_with_a_separate_count(build: Builder, tmp_path: 
     answered = 0
     for number in range(60):
         question, expected, optional = source.question()
-        answer = ask(out, question, tmp_path / str(number))
-        rest = len(source.people) - len(expected)
-        allowed = (
-            len(expected) >= MIN_COUNT and not 0 < rest < MIN_COUNT and min(map(len, optional), default=MIN_COUNT) >= MIN_COUNT
-        )
-        assert answer.count == (len(expected) if allowed else None), question
+        allowed = len(expected) >= MIN_COUNT and min(map(len, optional), default=MIN_COUNT) >= MIN_COUNT
+        assert ask(out, question).count == (len(expected) if allowed else None), question
         answered += allowed
+        if 0 < len(source.people) - len(expected) < MIN_COUNT:
+            allowed = False  # the total is public, so with --strict the few others must not follow from it
+        assert ask(out, question, tmp_path / str(number)).count == (len(expected) if allowed else None), question
     assert 15 < answered < 50  # both outcomes are really tested
 
 

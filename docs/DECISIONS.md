@@ -17,7 +17,7 @@ Dates are taken from the text without converting time zones, which could move an
 ## 1. DuckDB for the clean data
 
 **Reason.** The question scans a few whole columns once, which is what a column database is for. It is one file with no server. The first version used SQLite with Python loops: 104 seconds and a 663 MB file. This one takes 24 to 66 seconds, depending on what else the laptop is doing, and makes a 29 MB file.
-**Cost.** Only one program can write at a time, so results cannot be replaced while the API is running. The question history is a small SQLite file for that reason: it must accept questions from several programs.
+**Cost.** Only one program can write at a time, so results cannot be replaced while the API is running. The question history of `--strict` is a small SQLite file for that reason: it must accept questions from several programs.
 **Would change it.** Many people writing at once, or data larger than one disk. Then a server database.
 
 ## 2. Our own check of each line before loading
@@ -92,23 +92,25 @@ It also counts patients who are the only one with their sex, race, ethnicity, st
 
 **The attack.** Say "patients with diabetes" gives 120 and "patients with diabetes under 90" gives 119. Both are above 10, but together they show that exactly one patient is 90 or over, and more questions of this kind reveal the rest about them. Raising a threshold in small steps, such as HbA1c above 7.1 and then 7.2, is the same attack.
 
-**The defence that is built.**
+**What is always on.**
 
-- The API remembers the set of patients behind every answer. A new question is refused if its set differs from an earlier one by 1 to 9 people. The set of all patients counts as already answered.
-- More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. For every new question `history.py` solves it and searches all groups of 1 to 9 that adding and subtracting could give, also ones made of several parts. If one exists, or the search gets too long to be sure, the question is refused. The tests compare this with a separate method that tries every possible group.
-- After 50 different answers about one dataset, the data owner has to look at the history before there are more.
-- Running the pipeline again on the same files continues the history. Only the data owner can start a new one. The history and the results change together: if a release fails, both stay as they were.
+- A count under 10 is refused, always in the same words, so 0 and 9 cannot be told apart.
+- In a breakdown, small groups are hidden. If the total would give a hidden group away, the next smallest group is hidden too.
 - A "without" condition, or one side of an "or", that fits fewer than 10 patients is refused. With a typing error it would match nobody, and the count would look right but be wrong.
-- The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name.
-- In a breakdown, small groups are hidden. If the total would give a hidden group away, the next smallest group is hidden too. The hidden groups together are also remembered, so asking for one of them later is refused.
-- Every refusal has the same words and status, so 0, 9 and "too close" cannot be told apart.
 - Names of rare diagnoses and drugs are not listed by the `codes` command.
 
-**What it does not stop.**
+**What is optional: `--strict`.** The brief asks for this part in writing only. It is built, but off by default, because it also refuses reasonable follow-up questions. A data owner who lets others ask freely should turn it on.
+
+- It remembers the patients behind every answer. A new question is refused if its patients differ from an earlier answer by 1 to 9 people. The set of all patients counts as already answered. Repeating a question is always allowed.
+- More than two answers can be combined too: all diabetics, minus the white ones, minus the black ones, leaves a small group. Patients who are in exactly the same answers form one part, and every count is a sum of parts. That is a set of equations. For every new question `history.py` solves it and searches all groups of 1 to 9 that adding and subtracting could give. If one exists, or the search gets too long to be sure, the question is refused. The tests compare this with a separate method that tries every possible group.
+- After 50 different answers about one dataset, the data owner has to look at the history before there are more.
+- The history is kept with the secret key, not with the results, because it says who is behind each answer. A condition that matches nobody is not written down, since it could hold a typed name. To start again, the data owner deletes the `history-...sqlite` file.
+
+**What `--strict` does not stop.**
 
 - Outside knowledge. Someone who knows a person's age, state and diagnosis can learn more from allowed answers.
 - Estimates. The check covers exact results of adding and subtracting. Someone can still work out a range, such as "between 8 and 14".
-- Researchers who share answers from different copies, or answers from before and after the source files or the rules change, which starts a new history. Carrying it over would be safer, but then one added patient would turn the answer to the research question into a refusal. A data owner who releases often should compare across versions.
+- Answers from different copies, or from before and after the source files change, which starts a new history.
 - A refusal is itself a small hint.
 - Anyone who can open the database file. It holds one row per record, so it stays with the data owner.
 

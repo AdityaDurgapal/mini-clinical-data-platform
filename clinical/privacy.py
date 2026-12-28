@@ -55,7 +55,7 @@ def made_up_id(key: bytes, kind: str, original: str) -> str:
 
 
 def dataset_id(key: bytes, fingerprints: list[str]) -> str:
-    """The same files, rules and key give the same ID, so a new run continues the question history of the last one."""
+    """The same files and key give the same ID, so a question history still belongs to the data after a new run."""
     return _keyed_hash(key, "dataset", " ".join(fingerprints))[:ID_LENGTH]
 
 

@@ -30,7 +30,7 @@ The folder must contain `patients.csv`, `conditions.csv`, `medications.csv` and 
 
 Never share `owner-only`: a count-only API protects nobody if the database behind it is handed over. On macOS and Linux the folder opens only for the account that made it. On Windows it is as private as the folder you put `results` in, so choose one inside your user folder.
 
-The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time. The history of answered questions is kept in the same folder, one per dataset, and running again on the same files continues it. A change to the files or to the code starts a new one, and so does `run --new-history`.
+The first run creates a secret key in `.mini-clinical` in your home folder. Made-up IDs and date shifts depend on it: keep it private, and keep it if you want the same IDs next time.
 
 **If something does not work**
 
@@ -38,7 +38,7 @@ The first run creates a secret key in `.mini-clinical` in your home folder. Made
 | --- | --- |
 | `activate` is blocked in PowerShell | Skip that step and type `.venv\Scripts\python` instead of `python` in every command |
 | `python` is another version | Windows: `py -3.13 -m venv .venv`. macOS and Linux: `python3.13 -m venv .venv` |
-| A question is refused | It has fewer than 10 patients, or is too close to an earlier question. Repeating the same question always works. To forget earlier questions, use `run --new-history` |
+| A question is refused | Fewer than 10 patients meet it, or one of its conditions fits fewer than 10. Check the spelling with `codes` |
 | "The output folder holds other files" | Choose a new folder for `--out` |
 
 ## See it handle bad data
@@ -77,7 +77,9 @@ $body = '{"has": ["diagnosis 44054006"], "without": ["drug metformin"]}'
 Invoke-RestMethod http://127.0.0.1:8000/count -Method Post -ContentType "application/json" -Body $body
 ```
 
-A count under 10 is refused. So is a question whose patients differ from an earlier answer by fewer than 10, or whose answer could be added to or subtracted from earlier ones to give the size of a group under 10. A `--without`, or either side of an `or`, that fits fewer than 10 patients is refused as well, so check its spelling with `codes`. Every refusal looks the same. After 50 different answers about one dataset, the data owner has to review the history.
+A count under 10 is refused. So is a `--without`, or either side of an `or`, that fits fewer than 10 patients: with a typing error it would match nobody, and the count would look right but be wrong. Every refusal looks the same.
+
+**Optional: `--strict`.** Two allowed answers can still give a few people away: 70 patients minus 66 is 4. Add `--strict` to `ask` or `serve` to also refuse a question that would do this together with earlier `--strict` questions. It is off by default. [How it works](docs/DECISIONS.md#several-questions-that-together-reveal-one-person)
 
 ## How it works
 

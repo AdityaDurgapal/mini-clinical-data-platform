@@ -330,25 +330,8 @@ def test_the_key_and_history_become_private_even_if_they_were_not(sample: Built,
     load_key(key)
     key.chmod(0o644)
     run(sample.data, tmp_path / "out", key, AS_OF)
+    ask(tmp_path / "out", RESEARCH_QUESTION, tmp_path)
     [history] = tmp_path.glob("history-*")
     history.chmod(0o644)
     ask(tmp_path / "out", RESEARCH_QUESTION, tmp_path)
     assert [path.stat().st_mode & 0o777 for path in (key, history)] == [0o600, 0o600]
-
-
-@pytest.mark.parametrize("step", ["check_files", "_publish"])
-@pytest.mark.parametrize("new_history", [False, True])
-def test_a_release_that_fails_leaves_the_history_as_it_was(
-    sample: Built, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, new_history: bool
-) -> None:
-    key = tmp_path / "private" / "id_key"
-    run(sample.data, tmp_path / "out", key, AS_OF)
-    before = {path.name: path.read_bytes() for path in key.parent.iterdir()}
-
-    def fail(*_: object) -> None:
-        raise InputError("stopped")
-
-    monkeypatch.setattr(f"clinical.pipeline.{step}", fail)
-    with pytest.raises(InputError, match="stopped"):
-        run(sample.data, tmp_path / "out", key, AS_OF, new_history=new_history)
-    assert {path.name: path.read_bytes() for path in key.parent.iterdir()} == before

@@ -24,8 +24,9 @@ python -m clinical demo
 
 The answer is 12 before and after, because this uses the small invented dataset. Number 13 is the release gate: a name is planted in the finished database and nothing is published. The last part shows the same answer with date shifting off.
 
-**4. The two-question attack (30 seconds).** Leave out "after drug metformin". It has 70 patients, so it looks safe, but it is refused: minus the 66, it would describe 4 people.
+**4. The two-question attack (30 seconds).** Leave out "after drug metformin" and the answer is 70. It looks safe, but minus the 66 it describes 4 people. With `--strict`, the second question is refused.
 
 ```
-python -m clinical ask --out results --has "diagnosis 44054006" --has "drug metformin first age >= 18" --has "lab 4548-4 > 5.7 %"
+python -m clinical ask --out results --strict --research-question
+python -m clinical ask --out results --strict --has "diagnosis 44054006" --has "drug metformin first age >= 18" --has "lab 4548-4 > 5.7 %"
 ```

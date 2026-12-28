@@ -41,14 +41,14 @@ class CountResponse(BaseModel):
     message: str
 
 
-def create_app(folder: Path, private: Path | None = None) -> FastAPI:
+def create_app(folder: Path, history: Path | None = None) -> FastAPI:
     app = FastAPI(title="Mini Clinical Data Platform", description="Counts of patients. Small counts are refused.")
 
     @app.post("/count")
     def count(request: CountRequest) -> CountResponse:
         """Count patients who meet every condition in `has` and none in `without`."""
         try:
-            answer = ask(folder, Question(tuple(request.has), tuple(request.without), request.by), private)
+            answer = ask(folder, Question(tuple(request.has), tuple(request.without), request.by), history)
         except QuestionError as error:
             raise HTTPException(422, str(error)) from error
         return CountResponse(refused=answer.count is None, count=answer.count, groups=answer.groups, message=answer.text)

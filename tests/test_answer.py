@@ -87,10 +87,9 @@ def test_harmless_layout_differences_change_nothing(sample: Built, build: Builde
             assert first.execute(query).fetchall() == second.execute(query).fetchall()
 
 
-def test_other_questions_need_no_new_code(sample: Built, tmp_path: Path) -> None:
+def test_other_questions_need_no_new_code(sample: Built) -> None:
     def count(*has: str, without: tuple[str, ...] = ()) -> int | None:
-        fresh = tmp_path / str(len(list(tmp_path.iterdir())))  # its own history, so earlier questions do not matter
-        return ask(sample.out, Question(has, without), fresh).count
+        return ask(sample.out, Question(has, without)).count
 
     lab = "lab 4548-4 > 5.7 % after drug metformin"
     assert count("drug metformin") == 18  # 1 to 17 and 19
